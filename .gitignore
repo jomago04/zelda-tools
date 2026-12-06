@@ -1,0 +1,17 @@
+# personal: your own game folders
+config.json
+# built from your save or game files on each PC (game files are Nintendo's, never commit them)
+*.html
+icon-cache/
+catalog-*.json
+totk-map-data.json
+seen-totk.json
+items.ml
+HyliaSerifBeta-Regular.otf
+icons/applied/
+# installed by setup.py
+vendor/
+# runtime
+hub.log
+__pycache__/
+*.zip
