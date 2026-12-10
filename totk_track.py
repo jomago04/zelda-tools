@@ -237,8 +237,35 @@ def read_save(sav):
             guids.add(g)
     return status, guids
 
+PLAYTIME = 0xe573f564  # seconds played; only goes up within one playthrough
+
+def sticky_guids(sav, guids, status, watched, store=HERE / 'seen-totk.json'):
+    """The save's pickup list (opened Sage's Will chests, Hudson signs) gets trimmed by the game, so a chest you
+    opened can drop out of it. Remember every watched ID ever seen done in this playthrough: from this save, the
+    other saves and the game's save backups (same playthrough = play time not above this save's), and earlier runs.
+    A new game (play time lower than recorded) starts the memory fresh."""
+    playtime = status.get(PLAYTIME, 0)
+    store = Path(store)
+    mem = json.loads(store.read_text()) if store.exists() else {}
+    seen = set(mem.get('guids', [])) if playtime >= mem.get('playtime', 0) else set()
+    seen |= guids & watched
+    profile = Path(sav).parents[3] if len(Path(sav).parents) > 3 else None
+    if profile and profile.is_dir():
+        for other in profile.rglob('progress.sav'):
+            try:
+                st, g = read_save(other)
+            except Exception:
+                continue
+            if 0 < st.get(PLAYTIME, 0) <= playtime:
+                seen |= g & watched
+    store.write_text(json.dumps({'playtime': playtime, 'guids': sorted(seen)}))
+    return guids | seen
+
 def check(cat, sav):
     status, guids = read_save(sav)
+    watched = {int(e['flag'].split(':', 1)[1]) for items in cat['categories'].values() for e in items
+               if e['flag'].startswith('guid:')}
+    guids = sticky_guids(sav, guids, status, watched)
     done = {}
     for items in cat['categories'].values():
         for e in items:
