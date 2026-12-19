@@ -199,7 +199,8 @@ def build(sav, romfs, items_ml):
         elif count > 0 and actor.startswith(('Item_', 'Animal_Insect')):
             other.append(f'{en or actor} x{count}')
     hearts = by.get(h('MaxHartValue'), [12])[0] // 4
-    energy = struct.unpack('<f', struct.pack('<I', by.get(h('MaxStaminaGauge'), [0x447a0000])[0]))[0]
+    # BotW stores max stamina as the f32 flag 'StaminaMax' (1000 = one wheel, +200 per Stamina Vessel).
+    energy = struct.unpack('<f', struct.pack('<I', by.get(h('StaminaMax'), [0x447a0000])[0]))[0]
     link = 'https://botwcooking.com/#inv-' + encode(order, qty, hearts, round(energy / 200))
     return summarize(order, qty, other, hearts, energy), link
 

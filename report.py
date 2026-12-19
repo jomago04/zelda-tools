@@ -17,6 +17,9 @@ label{color:var(--dim);font-size:14px;cursor:pointer}
 .tile b{display:block;font-size:14px}.tile span{color:var(--dim);font-size:13px}
 .bar{height:6px;background:var(--line);border-radius:3px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%%;background:var(--bar)}
 .tile.full .bar i{background:var(--done)}
+.moon{display:flex;gap:16px;align-items:center;margin:16px 28px 0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.moon .disc{width:48px;height:48px;border-radius:50%%;background:#c8323c;flex:none}.moon .mt{flex:1;min-width:0}
+.moon b{display:block;font-size:14px}.moon strong{display:block;font-size:20px}.moon span{display:block;color:var(--dim);font-size:13px;margin-top:6px}.moon .bar i{background:#c8323c}
 section{margin:0 28px 14px;background:var(--card);border:1px solid var(--line);border-radius:8px}
 section>h2{margin:0;padding:12px 14px;font-size:16px;cursor:pointer;display:flex;justify-content:space-between}
 section>h2 span{color:var(--dim);font-weight:normal;font-size:14px}
@@ -28,6 +31,7 @@ section.closed ul{display:none}body.hide li.done{display:none}
 </style></head><body>
 <header><h1>%(title)s</h1><div class="sub">%(overall)s &middot; %(save)s &middot; saved %(when)s</div></header>
 <div class="tools"><input type="search" id="q" placeholder="Search (name or place)"><label><input type="checkbox" id="hide" checked> Hide finished</label></div>
+%(extra)s
 <div class="grid">%(tiles)s</div>
 %(sections)s
 <script>
@@ -44,7 +48,7 @@ def save_label(p):
     p = Path(p)
     return f'save slot {p.parent.name}' if p.parent.name.replace('slot_', '').isdigit() else p.parent.name
 
-def write(out, title, cat, done, save_path, order, map_url=None):
+def write(out, title, cat, done, save_path, order, map_url=None, extra=''):
     # links come ready-made on each item: e['map'] (objmap) and e['guide'] (Zelda Wiki); map_url is unused
 
     cats = cat['categories']
@@ -76,5 +80,5 @@ def write(out, title, cat, done, save_path, order, map_url=None):
     overall = f'{tot_d} of {tot_n} tracked things done ({100 * tot_d / max(tot_n, 1):.1f}%)'
     when = time.strftime('%b %d, %I:%M %p', time.localtime(Path(save_path).stat().st_mtime))
     Path(out).write_text(PAGE % {'title': html.escape(title), 'overall': overall, 'save': html.escape(save_label(save_path)),
-                                 'when': when, 'tiles': ''.join(tiles), 'sections': ''.join(sections)}, encoding='utf-8')
+                                 'when': when, 'extra': extra, 'tiles': ''.join(tiles), 'sections': ''.join(sections)}, encoding='utf-8')
     return tot_d, tot_n
