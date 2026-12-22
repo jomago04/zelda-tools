@@ -77,7 +77,7 @@ q.oninput=()=>{const words=q.value.toLowerCase().split(' ').filter(Boolean);docu
 document.querySelectorAll('#hidedone button').forEach(b=>b.addEventListener('click',()=>window.mapSync&&mapSync()));
 // "on Map": ask the app to show this spot on the Map tab (or open the map page directly outside the app)
 document.addEventListener('click',ev=>{const a=ev.target.closest('a.onmap');if(!a)return;ev.preventDefault();ev.stopPropagation();
- const g={x:a.dataset.x,z:a.dataset.z,l:a.dataset.l};
+ const g=a.dataset.q?{q:a.dataset.q}:{x:a.dataset.x,z:a.dataset.z,l:a.dataset.l};
  if(window.parent!==window)window.parent.postMessage({type:'zt-open',game:(window.MAP||{}).game,tab:'map',goto:g},'*');
  else location.href=(window.MAP||{}).game+'-map.html#'+new URLSearchParams(g)});
 </script>
@@ -107,6 +107,17 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
     cats = cat['categories']
     names = [c for c in order if c in cats] + [c for c in cats if c not in order]
     cards, split = [], []
+    _found = []
+
+    def findable():
+        """names the Map can find: things placed in the world and things that drop (from the world index cache)"""
+        if not _found:
+            try:
+                w = json.loads((Path(__file__).resolve().parent / 'world-cache' / f'{game}.json').read_text(encoding='utf-8'))
+                _found.append({a[1].lower() for a in w['actors'] if a[1]} | {v.lower() for v in w['item_names'].values()})
+            except Exception:  # noqa: BLE001
+                _found.append(set())
+        return _found[0]
     tot_d = tot_n = 0
     for c in names:
         items = cats[c]
@@ -127,6 +138,8 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
             sp = spot(x) if map_ok else None
             if sp:  # open this spot on the Map tab (inside the app); objmap stays as the outside link
                 links = f'<a href="#" class="onmap" data-x="{sp[0]:.1f}" data-z="{sp[1]:.1f}" data-l="{sp[2]}">on Map</a>' + links
+            elif map_ok and c == 'Compendium' and not ok and x['name'].lower() in findable():  # the Map's search: where it lives, what drops it
+                links = f'<a href="#" class="onmap" data-q="{e(x["name"])}" title="Search the Map: where it lives, and what drops it">find on Map</a>' + links
             body = (f'<span class="n">{e(x["name"])}</span>{where}' + (f'<span class="lk">{links}</span>' if links else ''))
             loc = f' data-x="{sp[0]:.1f}" data-z="{sp[1]:.1f}" data-l="{sp[2]}"' if sp else ''
             located += bool(sp)
