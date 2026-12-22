@@ -268,7 +268,7 @@ q.oninput=()=>{const t=q.value.toLowerCase();
  document.querySelectorAll('section.set').forEach(s=>{const hit=!t||s.querySelector('h2').textContent.toLowerCase().includes(t);let any=hit;
   s.querySelectorAll('tbody tr').forEach(r=>{const m=hit||r.textContent.toLowerCase().includes(t);r.style.display=m?'':'none';any=any||m});
   s.style.display=any?'':'none';if(t&&any)s.classList.remove('closed')});
- document.querySelectorAll('section.list tbody tr').forEach(r=>{r.style.display=(!t||r.textContent.toLowerCase().includes(t))?'':'none'})};
+ if(typeof render==='function')render()};
 // remember which sections you opened or closed (kept across refreshes)
 const OPEN=JSON.parse(localStorage.getItem('armorOpen')||'{}');const title=h=>(h.querySelector('.sn')||h.firstChild).textContent.trim();
 document.querySelectorAll('section>h2').forEach(h=>{const k=title(h);if(k in OPEN)h.parentElement.classList.toggle('closed',!OPEN[k]);
@@ -277,11 +277,37 @@ function seg(id,key,def){const el=document.getElementById(id);const set=v=>{docu
  el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))};
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>set(b.dataset.v));set(localStorage.getItem('armor_'+key)||def)}
 seg('show','show','owned');
-// shopping list scope: Next / Max mine / Max all, or an unbroken run of star tiers (r13 = 1 through 3 stars)
+// shopping list, worked out live: mode (next / my armor to max / everything to max / a run of star tiers) and an optional pick
 const SB=[...document.querySelectorAll('#scope button')],TB=[...document.querySelectorAll('#tiers button')];
-function setScope(v){if(!document.querySelector('.sc.s-'+v))v='next';document.body.dataset.scope=v;localStorage.setItem('armor_scope',v);
+const PK='armor_pick_'+document.title,PICK=new Set(JSON.parse(localStorage.getItem(PK)||'[]'));
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function pool(v){const p=SHOP.pieces;if(PICK.size)return p.filter(x=>PICK.has(x.id));return v==='all'?p:p.filter(x=>x.own)}
+function steps(x,v){if(v==='next')return x.steps.slice(0,1);if(v[0]==='r')return x.steps.filter(s=>s.s>=+v[1]&&s.s<=+v[2]);return x.steps}
+function render(){const v=document.body.dataset.scope;if(!v)return;const ps=pool(v),need={};let price=0;
+ ps.forEach(x=>steps(x,v).forEach(s=>{price+=s.p;s.i.forEach(([m,n])=>need[m]=(need[m]||0)+n)}));
+ const have=m=>SHOP.mats[m]?SHOP.mats[m][1]:0,rows=Object.entries(need).sort((a,b)=>(have(a[0])>=a[1])-(have(b[0])>=b[1])||(b[1]-have(b[0]))-(a[1]-have(a[0]))||SHOP.mats[a[0]][0].localeCompare(SHOP.mats[b[0]][0]));
+ const row=(nm,h,n,cls)=>{const ok=h!=null&&h>=n,pct=ok?100:n?Math.round(100*(h||0)/n):0;
+  return `<div class="card ${ok?'okrow':'shrow'} ${cls||''}"><div class="ct">${nm}</div>`+
+   `<div class="cn"><span><b>${h==null?'?':h}</b> / ${n}</span>`+(ok?'<span class="pill ok">&#10003; enough</span>':`<span class="pill sh">need ${n-(h||0)}</span>`)+'</div>'+
+   `<div class="pbar"><b class="${ok?'ok':'sh'}" style="width:${pct}%%"></b></div></div>`};
+ const what=v==='next'?'do the next upgrade of':v==='owned'||v==='all'?'max':(v[1]===v[2]?`do the ${v[1]}&#9733; upgrade of`:`do the ${v[1]}&#9733; through ${v[2]}&#9733; upgrades of`);
+ const whom=PICK.size?`the ${ps.length} piece${ps.length===1?'':'s'} you picked`:v==='all'?'every upgradable piece in the game (yours plus the ones you haven\u2019t found)':'every piece you own';
+ document.getElementById('listdesc').innerHTML=`Everything needed to ${what} ${whom}.`;let h='';
+ const short=rows.filter(([m,n])=>have(m)<n).length;
+ if(price)h+=row('<span class="rupee">&#9670;</span><span>Rupees</span>',SHOP.rupees,price,'money');
+ if(rows.length&&!short)h+='<div class="note allset">You have everything for this. &#10003;</div>';
+ h+=rows.map(([m,n])=>{const [nm,,ic]=SHOP.mats[m];return row((ic?`<img src="${ic}" alt="">`:'')+`<span title="${esc(nm)}">${esc(nm)}</span>`,have(m),n)}).join('');
+ if(!rows.length&&!price)h+='<div class="note d">Nothing here: '+(ps.length?'these pieces are already past this.':'no pieces match.')+'</div>';
+ document.getElementById('listbody').innerHTML=h;
+ document.getElementById('listsum').innerHTML=`<b class="${short?'lsh':'lok'}">${short} short</b> &middot; ${rows.length-short} covered`+(price?` &middot; ${price} rupees`:'')+(PICK.size?` &middot; ${ps.length} picked`:'');
+ // star buttons with nothing in them for this pick are dimmed
+ TB.forEach(b=>{const n=+b.dataset.n;b.classList.toggle('none',!pool('owned').some(x=>x.steps.some(s=>s.s===n)))});
+ const t=(document.getElementById('q').value||'').toLowerCase();
+ if(t)document.querySelectorAll('#listbody .card').forEach(r=>{r.style.display=r.textContent.toLowerCase().includes(t)?'':'none'});
+ chips()}
+function setScope(v){if(!/^(next|owned|all|r[1-9][1-9])$/.test(v))v='next';document.body.dataset.scope=v;localStorage.setItem('armor_scope',v);
  SB.forEach(b=>b.classList.toggle('on',b.dataset.v===v));const r=v[0]==='r'?[+v[1],+v[2]]:null;
- TB.forEach(b=>{const n=+b.dataset.n;b.classList.toggle('on',!!r&&n>=r[0]&&n<=r[1])})}
+ TB.forEach(b=>{const n=+b.dataset.n;b.classList.toggle('on',!!r&&n>=r[0]&&n<=r[1])});render()}
 SB.forEach(b=>b.onclick=()=>setScope(b.dataset.v));
 TB.forEach(b=>b.onclick=()=>{const n=+b.dataset.n,v=document.body.dataset.scope;let a=n,z=n;
  if(v[0]==='r'){a=+v[1];z=+v[2];
@@ -290,7 +316,23 @@ TB.forEach(b=>b.onclick=()=>{const n=+b.dataset.n,v=document.body.dataset.scope;
   else if(n===a)a++;else if(n===z)z--; // an end: drop it
   else z=n}                            // inside: cut back to n
  setScope('r'+a+z)});
-setScope(localStorage.getItem('armor_scope')||'next');
+// picking happens on the sets themselves: "+ shopping list" on a set card, "+ list" on a piece row
+const SETS={};SHOP.pieces.forEach(x=>(SETS[x.set]=SETS[x.set]||[]).push(x));
+function savePick(){localStorage.setItem(PK,JSON.stringify([...PICK]));document.body.classList.toggle('haspick',PICK.size>0);
+ document.querySelectorAll('.setadd').forEach(b=>{const ids=b.dataset.ids.split(',').filter(Boolean),all=ids.length&&ids.every(i=>PICK.has(i)),some=ids.some(i=>PICK.has(i));
+  b.classList.toggle('on',!!all);b.textContent=all?'\u2713 in shopping list':some?'+ rest of set':'+ shopping list';b.closest('section').classList.toggle('picked',some)});
+ document.querySelectorAll('.pcadd').forEach(b=>{const on=PICK.has(b.dataset.id);b.classList.toggle('on',on);b.textContent=on?'\u2713 list':'+ list'});render()}
+document.getElementById('pclear').onclick=()=>{PICK.clear();savePick()};
+document.querySelectorAll('.setadd').forEach(b=>b.onclick=e=>{e.stopPropagation();const ids=b.dataset.ids.split(',').filter(Boolean),on=ids.every(i=>PICK.has(i));
+ ids.forEach(i=>on?PICK.delete(i):PICK.add(i));savePick()});
+document.querySelectorAll('.pcadd').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=b.dataset.id;PICK.has(i)?PICK.delete(i):PICK.add(i);savePick()});
+// what's picked, as chips above the list (click one to drop it)
+function chips(){const el=document.getElementById('pchips');if(!PICK.size){el.innerHTML='';return}
+ el.innerHTML=Object.entries(SETS).map(([n,ps])=>{const p=ps.filter(x=>PICK.has(x.id));if(!p.length)return'';
+  return p.length===ps.length?`<span data-ids="${p.map(x=>esc(x.id)).join(',')}" title="remove">${esc(n)} &times;</span>`:
+   p.map(x=>`<span data-ids="${esc(x.id)}" title="remove">${esc(x.n)} &times;</span>`).join('')}).join('')}
+document.getElementById('pchips').onclick=e=>{const ids=e.target.dataset&&e.target.dataset.ids;if(ids){ids.split(',').forEach(i=>PICK.delete(i));savePick()}};
+setScope(localStorage.getItem('armor_scope')||'next');savePick();
 {const b=document.querySelector('#showok button');if(b){const set=on=>{document.body.classList.toggle('show-ok',on);b.classList.toggle('on',on);localStorage.setItem('armor_showok',on?'1':'0')};
  set(localStorage.getItem('armor_showok')==='1');b.onclick=e=>{e.stopPropagation();set(!document.body.classList.contains('show-ok'))}}}
 {const b=document.querySelector('#noup button'),set=on=>{document.body.classList.toggle('hide-noup',on);b.classList.toggle('on',on);localStorage.setItem('armor_hideNoup',on?'1':'0')};
@@ -336,74 +378,58 @@ def build_page(p, sav):
     # shopping list, one tbody per scope
     labels = {'next': 'the next upgrade of every piece you own', 'owned': 'maxing every piece you own',
               'all': 'maxing every upgradable piece in the game (yours plus the ones you haven\'t found)'}
-    scopes = dict(p['totals'])
-    # star tiers: the upgrades that take the pieces you own to each star; any unbroken run of tiers (1-2, 2-4, ...)
-    by_star = defaultdict(list)
-    for pc in p['owned']:
-        for i, st_ in enumerate(pc['rest']):
-            by_star[pc['stars'] + 1 + i].append(st_)
-    top = max(by_star, default=0)
-    for a in range(1, top + 1):
-        for b in range(a, top + 1):
-            need, price = defaultdict(int), 0
-            for star in range(a, b + 1):
-                for st_ in by_star[star]:
-                    price += st_['price']
-                    for m, n in st_['items']:
-                        need[m] += n
-            scopes[f'r{a}{b}'] = (need, price)
-            labels[f'r{a}{b}'] = (f'the {a}&#9733; upgrade of every piece you own' if a == b else
-                                  f'the {a}&#9733; through {b}&#9733; upgrades of every piece you own')
-    tierbtns = ('<div class="seg" id="tiers">'
-                + ''.join(f'<button data-n="{n}"' + ('' if by_star[n] else ' class="none" title="every piece you own is already past this"')
-                          + f'>{n}&#9733;</button>' for n in range(1, top + 1)) + '</div>') if top else ''
-
-    def row(name_html, h, n, cls=''):
-        ok = h is not None and h >= n
-        pct = 100 if ok else round(100 * (h or 0) / n) if n else 0
-        status = ('<span class="pill ok">&#10003; enough</span>' if ok else
-                  f'<span class="pill sh">need {n - (h or 0)}</span>')
-        return (f'<tr class="{"okrow" if ok else "shrow"} {cls}"><td class="n">{name_html}</td>'
-                f'<td class="num">{h if h is not None else "?"}</td><td class="num">{n}</td>'
-                f'<td><div class="pbar"><b class="{"ok" if ok else "sh"}" style="width:{pct}%"></b></div></td>'
-                f'<td class="num">{status}</td></tr>')
-
-    bodies, heads = [], []
-    for k, (need, price) in scopes.items():
-        rows = sorted(need.items(), key=lambda x: (have.get(x[0], 0) >= x[1], -(x[1] - have.get(x[0], 0)), mname.get(x[0], x[0])))
-        short = sum(1 for a, n in rows if have.get(a, 0) < n)
-        trs = ''.join(row(f'{img(a, "li")}{e(mname.get(a, a))}', have.get(a, 0), n) for a, n in rows)
-        r = p['rupees']
-        if price:
-            trs = row('<span class="rupee">&#9670;</span>Rupees', r, price, 'money') + trs
-        body = trs or '<tr><td colspan="5" class="d empty">Nothing here: every piece you own is already past this.</td></tr>'
-        if rows and not short:
-            body = '<tr><td colspan="5" class="d allset">You have everything for this. &#10003;</td></tr>' + body
-        bodies.append(f'<tbody class="sc s-{k}"><tr class="desc"><td colspan="5" class="d">Everything needed for {labels[k]}.</td></tr>{body}</tbody>')
-        covered = len(rows) - short
-        heads.append(f'<span class="sc s-{k}"><b class="{"sh" if short else "ok"}">{short} short</b> &middot; {covered} covered'
-                     + (f' &middot; {price} rupees' if price else '') + '</span>')
-    show_rules = ''.join(f'body[data-scope={k}] .sc.s-{k}{{display:revert}}' for k in scopes)
-    css = ('.sc{display:none}' + show_rules +
-           'section.list .listbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}'
+    # shopping list: built live in the page from every upgradable piece's remaining upgrades, so it can follow a
+    # mode (next / to max / star tiers) and an optional pick of sets or pieces
+    pieces, mats = [], set()
+    for st in p['sets']:
+        for pc in st['pieces']:
+            if not pc['max']:
+                continue
+            steps = []
+            for i, st_ in enumerate(pc['rest']):
+                steps.append({'s': pc['stars'] + 1 + i, 'p': st_['price'], 'i': [[m, n] for m, n in st_['items']]})
+                mats.update(m for m, _ in st_['items'])
+            pieces.append({'id': pc['id'], 'n': pc['name'], 'pt': pc['part'], 'set': st['name'], 'own': pc['owned'],
+                           'st': pc['stars'], 'mx': pc['max'], 'ic': pc.get('icon') or '', 'steps': steps})
+    top = max((x['s'] for pc in pieces for x in pc['steps']), default=0)
+    data = {'pieces': pieces, 'rupees': p['rupees'],
+            'mats': {m: [mname.get(m, m), have.get(m, 0), pics.get(m, '')] for m in mats}}
+    tierbtns = ('<span class="d">or stars</span><div class="seg" id="tiers">'
+                + ''.join(f'<button data-n="{n}">{n}&#9733;</button>' for n in range(1, top + 1)) + '</div>') if top else ''
+    css = ('section.list .listbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}'
            'section.list .listbar .grow{flex:1}section.list table{table-layout:fixed}'
            'section.list td{vertical-align:middle}section.list tr.desc td{padding:2px 8px 8px;border-bottom:1px solid var(--line)}'
            '.pbar{height:7px;background:#283036;border-radius:4px;overflow:hidden}.pbar b{display:block;height:100%}'
            '.pbar b.sh{background:var(--short)}.pbar b.ok{background:var(--good)}'
            '.pill{display:inline-block;min-width:74px;text-align:center;border-radius:10px;padding:1px 10px;font-size:12px}'
            '.pill.sh{background:#3a2a22;color:var(--short)}.pill.ok{background:#1f3324;color:var(--good)}'
-           'tr.okrow td{opacity:.6}tr.okrow:not(.money){display:none}body.show-ok tr.okrow{display:table-row}'
-           'tr.money td{border-bottom:1px solid #3a4348}.rupee{display:inline-block;width:26px;margin-right:8px;text-align:center;color:var(--good)}'
-           'td.empty,td.allset{padding:12px 8px}td.allset{color:var(--good)}'
-           'section.list>h2 .sr b{font-weight:600}section.list>h2 .sr b.sh{color:var(--short)}section.list>h2 .sr b.ok{color:var(--good)}')
-    shop = (f'<style>{css}</style><section class="list"><h2>Shopping list <span class="sr">' + ''.join(heads) + '</span></h2>'
+           '#listdesc{margin:0 0 8px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}'
+           '.card{background:#1b2024;border:1px solid var(--line);border-left:3px solid var(--short);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}'
+           '.card .ct{display:flex;align-items:center;gap:8px;font-weight:600;min-width:0}.card .ct span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+           '.card .ct img,.card .ct .rupee{width:30px;height:30px;flex:none}.card .cn{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim)}'
+           '.card .cn b{color:var(--text);font-size:15px}.card.okrow{border-left-color:var(--good);opacity:.65}.card.okrow:not(.money){display:none}body.show-ok .card.okrow{display:flex}'
+           '.card.money{background:#1d2226}.rupee{display:inline-flex;align-items:center;justify-content:center;color:var(--good);font-size:18px}'
+           '.cards .note{grid-column:1/-1;padding:10px 4px}.cards .note.allset{color:var(--good)}'
+           'section.list>h2 .sr b{font-weight:600}section.list>h2 .sr b.lsh{color:var(--short)}section.list>h2 .sr b.lok{color:var(--good)}'
+           '.setgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;margin:14px 28px}'
+           '.setgrid>section{margin:0}.setgrid>section:not(.closed){grid-column:1/-1}'
+           '.setgrid>section.closed>h2{flex-direction:column;gap:8px;height:100%;box-sizing:border-box}'
+           '.setgrid>section.closed>h2 .sr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
+           '.setgrid>section.picked{box-shadow:inset 0 0 0 1px var(--gold)}'
+           '.setadd,.pcadd{background:#232a2e;border:1px solid var(--line);color:var(--dim);border-radius:10px;padding:1px 9px;font:inherit;font-size:12px;cursor:pointer;margin-left:auto}'
+           '.pcadd{margin-left:8px}.setadd.on,.pcadd.on{background:#33301f;border-color:var(--gold);color:var(--gold)}'
+           '#pclearwrap{display:none}body.haspick #pclearwrap{display:flex}'
+           '.chips2{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.chips2 span{background:#2f3a40;border-radius:10px;padding:2px 10px;font-size:12px;cursor:pointer}'
+           '.chips2 span:hover{background:#3a2a22}.setadd.on{background:#2f3a40;color:var(--text)}')
+    shop = (f'<style>{css}</style><section class="list"><h2>Shopping list <span class="sr" id="listsum"></span></h2>'
             '<div class="body"><div class="listbar"><span class="d">For</span><div class="seg" id="scope">'
             '<button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>'
-            + (f'<span class="d">or stars</span>{tierbtns}' if tierbtns else '') +
+            + tierbtns +
+            '<div class="seg" id="pclearwrap"><button id="pclear">Clear pick</button></div>'
             '<span class="grow"></span><div class="seg" id="showok"><button>Show what you already have</button></div></div>'
-            '<table><colgroup><col style="width:36%"><col style="width:9%"><col style="width:9%"><col style="width:30%"><col style="width:16%"></colgroup>'
-            '<thead><tr><th>Material</th><th class="num">Have</th><th class="num">Need</th><th>Progress</th><th class="num">Status</th></tr></thead>'
-            + ''.join(bodies) + '</table></div></section>')  # goes last, after the sets
+            '<div class="chips2" id="pchips"></div>'
+            '<div class="d" id="listdesc"></div><div class="cards" id="listbody"></div></div></section>'
+            '<script>const SHOP=' + json.dumps(data).replace('</', '<\\/') + ';</script>')  # goes last, after the sets
 
     for st in p['sets']:
         pcs = st['pieces']
@@ -434,7 +460,8 @@ def build_page(p, sav):
             cls = ('' if pc['owned'] else 'missing') + ('' if ready else ' notready')
             eff = f' &middot; {e(pc["effect"])}' if pc['effect'] else ''
             pic = f'<img class="pi" src="{pc["icon"]}" alt="" loading="lazy">' if pc.get('icon') else '<span class="pi"></span>'
-            rows.append(f'<tr class="{cls.strip()}"><td><div class="pc">{pic}<div><span class="n">{e(pc["name"])}</span>{badge}'
+            add = f'<button class="pcadd" data-id="{e(pc["id"])}" title="add this piece to the shopping list">+ list</button>' if pc['max'] else ''
+            rows.append(f'<tr class="{cls.strip()}"><td><div class="pc">{pic}<div><span class="n">{e(pc["name"])}</span>{badge}{add}'
                         f'<div class="d">{e(pc["part"])}{eff}</div></div></div></td>'
                         f'<td>{stars(pc["stars"], pc["max"])}</td>'
                         f'<td class="num">{pc["def"]}<span class="d"> / {pc["def_max"]}</span></td>'
@@ -510,10 +537,12 @@ def build_page(p, sav):
             tags += '<span class="badge maxed">maxed</span>'
         elif own and not any(pc['max'] for pc in own):
             tags += '<span class="badge no">can\'t upgrade</span>'
+        ids = ','.join(pc['id'] for pc in pcs if pc['max'])
+        addset = f'<button class="setadd" data-ids="{e(ids)}">+ shopping list</button>' if ids else ''
         sections.append(f'<section class="{cls}"><h2><span class="sh"><span class="spics">{pics}</span><span>'
                         f'<span class="sn">{e(st["name"])}</span>{tags}<span class="sd">{summary}</span></span></span>'
                         f'<span class="sr">{len(own)}/{len(pcs)} pieces &middot; '
-                        f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i></span></h2>'
+                        f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i>{addset}</span></h2>'
                         '<div class="body">' + ('<div class="setcols"><span class="d">Show</span><div class="seg"><button data-c="next">Next upgrade</button>'
                         '<button data-c="max">To max</button>' + ('<button data-c="tiers">Set totals</button>' if foot else '') + '</div></div>'
                         if any(pc['max'] for pc in pcs) else '') + '<table class="fixed"><thead><tr><th style="width:24%">Piece</th><th style="width:8%">Stars</th><th class="num" style="width:7%">Defense</th>'
@@ -534,7 +563,7 @@ def build_page(p, sav):
     sub = (f'Mods: {e(mods)} &middot; {e(src)} &middot; {e(Path(sav).parent.name)} saved {when}. '
            f'{note} "Ready" checks each piece on its own, so two ready pieces can need the same materials.')
     return PAGE % {'title': p.get('title', 'TotK armor upgrades'), 'sub': sub, 'stats': stats,
-                   'sections': '\n'.join(sections + [shop])}
+                   'sections': '<div class="setgrid">' + '\n'.join(sections) + '</div>' + shop}
 
 
 if __name__ == '__main__':
