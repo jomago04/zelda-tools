@@ -1,5 +1,5 @@
 """Writes the completion checklist page (one self-contained HTML file, no internet needed)."""
-import html, time
+import html, json, re, time
 from pathlib import Path
 
 e = html.escape
@@ -7,6 +7,7 @@ e = html.escape
 PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>%(title)s progress</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="web/leaflet/leaflet.css?v=%(v)s"><link rel="stylesheet" href="web/progress-map.css?v=%(v)s">
 <style>
 :root{--bg:#14171a;--card:#1d2226;--card2:#1b2024;--line:#2c3338;--text:#e8e6df;--dim:#9aa3a8;--done:#7bc47f;--bar:#d4b45a;--accent:#e7a07f;--focus:#6cb2e8}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,sans-serif}
@@ -71,8 +72,12 @@ const q=document.getElementById('q');
 q.oninput=()=>{const words=q.value.toLowerCase().split(' ').filter(Boolean);document.body.classList.toggle('searching',words.length>0);
  document.querySelectorAll('.cat').forEach(c=>{let n=0;const catHit=words.length&&words.every(w=>c.dataset.k.toLowerCase().includes(w));
   c.querySelectorAll('.it').forEach(it=>{const m=!words.length||catHit||words.every(w=>it.dataset.s.includes(w));it.classList.toggle('nomatch',!m);if(m&&words.length)n++});
-  c.classList.toggle('nomatch',words.length>0&&!n);c.querySelector('.hits').textContent=n+' match'+(n===1?'':'es')})};
-</script></body></html>"""
+  c.classList.toggle('nomatch',words.length>0&&!n);c.querySelector('.hits').textContent=n+' match'+(n===1?'':'es')});
+ if(window.mapSync)mapSync()};
+document.querySelectorAll('#hidedone button').forEach(b=>b.addEventListener('click',()=>window.mapSync&&mapSync()));
+</script>
+<script>window.MAP=%(map)s;</script><script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/progress-map.js?v=%(v)s"></script>
+</body></html>"""
 
 
 def save_label(p):
@@ -80,7 +85,18 @@ def save_label(p):
     return f'save slot {p.parent.name}' if p.parent.name.replace('slot_', '').isdigit() else p.parent.name
 
 
-def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=None):
+SPOT = re.compile(r'#/map/z(\d+),(-?[\d.]+),(-?[\d.]+)(?:,([A-Za-z]+))?')
+
+
+def spot(x):
+    """(x, z, layer) from the item's objmap link, or None (compendium links are searches, not places)"""
+    m = SPOT.search(x.get('map') or '')
+    if not m or int(m.group(1)) < 5:
+        return None
+    return float(m.group(2)), float(m.group(3)), (m.group(4) or 'surface').lower()
+
+
+def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=None, game=None, map_ok=False):
     # links come ready-made on each item: e['map'] (objmap) and e['guide'] (Zelda Wiki); map_url is unused
     pics = pics or {'cat': {}, 'item': {}}
     cats = cat['categories']
@@ -96,7 +112,7 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
         tot_d += d
         tot_n += n
         pct = 100 * d / n
-        its = []
+        its, located = [], 0
         for x in sorted(items, key=lambda x: (done.get(x['flag'], False), x.get('where') or '', x['name'])):
             ok = done.get(x['flag'], False)
             links = ''.join(f'<a target="_blank" href="{e(x[k])}">{label}</a>' for k, label in (('map', 'map'), ('guide', 'guide')) if x.get(k))
@@ -104,13 +120,20 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
             search = f'{x["name"]} {x.get("where") or ""}'.lower()
             ic = pics['item'].get(x['flag'])
             body = (f'<span class="n">{e(x["name"])}</span>{where}' + (f'<span class="lk">{links}</span>' if links else ''))
-            its.append(f'<div class="it{" done" if ok else ""}{" pic" if ic else ""}" data-s="{e(search)}">'
+            sp = spot(x) if map_ok else None
+            loc = f' data-x="{sp[0]:.1f}" data-z="{sp[1]:.1f}" data-l="{sp[2]}"' if sp else ''
+            located += bool(sp)
+            its.append(f'<div class="it{" done" if ok else ""}{" pic" if ic else ""}" data-s="{e(search)}"{loc}>'
                        + (f'<img src="{ic}" alt="" loading="lazy"><span class="tx">{body}</span>' if ic else body) + '</div>')
         left = n - d
         # card pictures: the category's own icon, or a few of the items still to do
         icon = pics['cat'].get(c)
         art = f'<img class="ci" src="{icon}" alt="" loading="lazy">' if icon else '<span class="ci"></span>'
-        cards.append(f'<section class="cat closed{" full" if d == n else ""}" data-k="{e(c)}"><h2>'
+        mapbox = ('<div class="mapbox"><div class="mapbar"><span class="mapcount"></span><span class="grow"></span>'
+                  '<span>click a card to find it here</span><button type="button" class="mapfit">Fit pins</button></div>'
+                  '<div class="map" role="application" aria-label="Map"></div></div>') if located else ''
+        cards.append(f'<section class="cat closed{" full" if d == n else ""}" data-k="{e(c)}"'
+                     + (f' data-icon="{icon}"' if icon else '') + '><h2>'
                      f'<span class="cn">{e(c)}<span class="hits"></span></span>'
                      f'<span class="ch">{art}<span class="cmain">'
                      f'<span class="cs"><span><b>{d}</b> / {n}</span><span>{"all done" if not left else f"{left} left"} &middot; {pct:.0f}%</span></span>'
@@ -118,7 +141,7 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
                      f'<div class="ibar"><span>{left} to go, {d} finished</span></div>'
                      f'<div class="items">{"".join(its)}'
                      + ('<div class="empty">Everything here is finished. Turn off "Hide finished items" to see them.</div>' if not left else '')
-                     + '</div></section>')
+                     + '</div>' + mapbox + '</section>')
         split.append((c, d, n))
     pct_all = 100 * tot_d / max(tot_n, 1)
     full = sum(1 for _, d, n in split if d == n)
@@ -127,5 +150,9 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
     when = time.strftime('%b %d, %I:%M %p', time.localtime(Path(save_path).stat().st_mtime))
     Path(out).write_text(PAGE % {'title': e(title), 'save': e(save_label(save_path)), 'when': when, 'extra': extra,
                                  'pct': f'{pct_all:.1f}', 'done': tot_d, 'total': tot_n, 'left': tot_n - tot_d,
-                                 'split': split_html, 'cats': ''.join(cards)}, encoding='utf-8')
+                                 'split': split_html, 'cats': ''.join(cards),
+                                 'v': max(int(f.stat().st_mtime) for f in (Path(__file__).parent / 'web').rglob('*.*')),
+                                 'map': json.dumps({'ok': bool(map_ok), 'game': game,
+                                                    'layers': ['surface', 'depths', 'sky'] if game == 'totk' else ['surface']})},
+                         encoding='utf-8')
     return tot_d, tot_n

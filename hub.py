@@ -31,6 +31,7 @@ GAMES = {
 }
 PAGES = {t[2] for g in GAMES.values() for t in g['tabs']}
 
+sys.path.insert(0, str(HERE))  # local modules (map_tiles); -I leaves the script folder off the path
 cfg = json.loads((HERE / 'config.json').read_text()) if (HERE / 'config.json').exists() else {}
 games = {k: v for k, v in GAMES.items() if k in cfg}
 state = {k: {'building': False, 'built_for': 0.0, 'built_at': 0.0, 'errors': {}, 'save': None} for k in games}
@@ -175,11 +176,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, code, body, ctype='text/html; charset=utf-8'):
+    def send(self, code, body, ctype='text/html; charset=utf-8', cache='no-store'):
         b = body if isinstance(body, bytes) else body.encode('utf-8')
         self.send_response(code)
         self.send_header('Content-Type', ctype)
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', cache)
         self.send_header('Content-Length', str(len(b)))
         self.end_headers()
         self.wfile.write(b)
@@ -198,6 +199,24 @@ class Handler(BaseHTTPRequestHandler):
             p = (HERE / 'icon-cache').joinpath(*parts) if len(parts) == 2 and parts[0] in ('totk', 'botw') else Path('-')
             if p.suffix == '.png' and p.exists():
                 return self.send(200, p.read_bytes(), 'image/png')
+            return self.send(404, 'not found', 'text/plain')
+        if u.path.startswith('/p/map/'):  # /p/map/<game>/<layer>/<level>/<col>-<row>.png, built from the game files on first use
+            parts = Path(u.path).parts[3:]
+            try:
+                game, layer, level, cr = parts
+                col, row = (int(v) for v in cr.removesuffix('.png').split('-'))
+                import map_tiles
+                t = map_tiles.tile_png(game, layer, int(level), col, row) if game in games else None
+            except Exception:  # noqa: BLE001
+                t = None
+            if t:
+                return self.send(200, t.read_bytes(), 'image/png', 'max-age=86400')
+            return self.send(404, 'no tile', 'text/plain')
+        if u.path.startswith('/p/web/'):  # bundled front-end libraries (Leaflet)
+            p = (HERE / 'web').joinpath(*Path(u.path).parts[3:])
+            kinds = {'.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png'}
+            if p.suffix in kinds and p.exists() and (HERE / 'web') in p.resolve().parents:
+                return self.send(200, p.read_bytes(), kinds[p.suffix], 'no-cache')  # code: always the current copy
             return self.send(404, 'not found', 'text/plain')
         if u.path.startswith('/p/'):
             name = u.path[3:]

@@ -9,7 +9,8 @@ CACHE = HERE / 'icon-cache'
 SIZE = 64
 BC = {0x1a: (8, 'decode_bc1'), 0x1b: (16, 'decode_bc2'), 0x1c: (16, 'decode_bc3'), 0x1d: (8, 'decode_bc4'),
       0x1e: (16, 'decode_bc5'), 0x20: (16, 'decode_bc7')}
-ASTC = {0x2d: (4, 4), 0x2e: (5, 4), 0x2f: (5, 5), 0x30: (6, 5), 0x31: (6, 6), 0x32: (8, 5), 0x33: (8, 6), 0x34: (8, 8)}
+ASTC = {0x2d: (4, 4), 0x2e: (5, 4), 0x2f: (5, 5), 0x30: (6, 5), 0x31: (6, 6), 0x32: (8, 5), 0x33: (8, 6), 0x34: (8, 8),
+        0x35: (10, 5), 0x36: (10, 6), 0x37: (10, 8), 0x38: (10, 10), 0x39: (12, 10), 0x3a: (12, 12)}  # the TotK map tiles use 12x12
 
 
 def deswizzle(data, bw, bh, bpp, block_height):

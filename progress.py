@@ -24,7 +24,8 @@ def make(game, cfg):
     extra = t.blood_moon_card(sav) if game == 'botw' else ''  # the blood moon timer card (BotW only)
     from progress_icons import progress_icons  # pictures from the game files; the page works without them
     pics = progress_icons(game, folder, cat)
-    d, n = report.write(out, title, cat, t.check(cat, sav), sav, t.ORDER, url, extra, pics)
+    import map_tiles  # the built-in map needs the game's map files; without them the page just has no map
+    d, n = report.write(out, title, cat, t.check(cat, sav), sav, t.ORDER, url, extra, pics, game, map_tiles.available(game))
     return out, sav, d, n
 
 def make_retrying(game, cfg, tries=3):
