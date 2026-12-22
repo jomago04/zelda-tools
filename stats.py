@@ -1,6 +1,6 @@
 """Stats, just for fun: play time, kills by enemy, completion by category and by region, what's closest to done,
 dishes cooked, and progress over time (the app keeps a snapshot each time it reads a new save, in stats-<game>.json).
-The saves keep no death count, so there isn't one. Writes <game>-stats.html.
+No deaths: none of BotW's flags count them, and none was found in TotK's (its flag names are hidden). Writes <game>-stats.html.
 usage: python -I stats.py botw|totk [--no-open]"""
 import html
 import json
@@ -98,7 +98,11 @@ def gather(game, folder):
     if play and (not hist or hist[-1][0] != play):
         hist.append([play, round(100 * total_d / max(1, total_n), 2), int(time.time())])
         hist_path.write_text(json.dumps(hist[-2000:]))
-    return {'game': game, 'play': play, 'kills': sorted(by_name.items(), key=lambda x: -x[1]), 'cats': cats,
+    try:  # armor sets, from the armor page: [name, owned, pieces, missing names]
+        sets = json.loads((HERE / f'sets-{game}.json').read_text(encoding='utf-8'))
+    except Exception:  # noqa: BLE001
+        sets = []
+    return {'game': game, 'sets': [s for s in sets if s[2] > 1 and 0 < s[1] < s[2]], 'play': play, 'kills': sorted(by_name.items(), key=lambda x: -x[1]), 'cats': cats,
             'regions': sorted(([k, *v] for k, v in reg.items()), key=lambda r: -r[1] / max(1, r[2])),
             'done': total_d, 'total': total_n, 'cooked': cooked, 'hist': hist,
             'saved': time.strftime('%b %d, %I:%M %p', time.localtime(Path(sav).stat().st_mtime))}
@@ -122,11 +126,11 @@ h2{font-size:15px;margin:0 0 8px}.row{display:flex;gap:10px;flex-wrap:wrap;margi
 details{margin-top:8px;font-size:12.5px;color:var(--dim)}details table{border-collapse:collapse;margin-top:4px}details td,details th{padding:2px 10px 2px 0;text-align:left;font-variant-numeric:tabular-nums}
 .note{color:var(--dim);font-size:12.5px}.wide{grid-column:1/-1}.ctools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}.ctools input{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 8px;font:inherit;font-size:13px}.cb{background:#2f3a40;border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 11px;cursor:pointer;font:inherit;font-size:13px}.leg{display:flex;gap:14px;font-size:12.5px;color:var(--dim);margin:8px 0}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}.cr{display:grid;grid-template-columns:170px 1fr;gap:8px;align-items:center;font-size:13px;margin:4px 0}.cr>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pair{display:flex;flex-direction:column;gap:2px}.pair div{display:grid;grid-template-columns:1fr 92px;gap:8px;align-items:center}.pair em{font-style:normal;color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums}.pair .track i.me{background:#338ced}.pair .track i.them{background:#e76624}summary:focus-visible{outline:2px solid var(--focus)}
 </style></head><body>
-<header><h1>Stats</h1><div class="sub">From your %(title)s save (%(saved)s). The game doesn't count deaths, so that one isn't here.</div></header>
+<header><h1>Stats</h1><div class="sub">From your %(title)s save (%(saved)s). %(deaths)s</div></header>
 <div class="row" id="tiles"></div>
 <div class="cols">
  <div class="box"><h2>Progress over play time</h2><div class="chart" id="chart"></div></div>
- <div class="box"><h2>Closest to done</h2><div class="bars" id="close"></div></div>
+ <div class="box"><h2>Closest to done</h2><div class="bars" id="close"></div><h2 style="margin-top:14px">Armor sets nearly complete</h2><div class="bars" id="sets"></div></div>
  <div class="box"><h2>By region</h2><div class="bars" id="regions"></div><div class="note">Each thing counts toward the region it's nearest to.</div></div>
  <div class="box"><h2>By category</h2><div class="bars" id="cats"></div></div>
  <div class="box"><h2>Kills by enemy</h2><div class="kills" id="kills"></div></div>
@@ -149,6 +153,7 @@ const bar=(label,d,n)=>`<div class="br"><span title="${esc(label)}">${esc(label)
 $('cats').innerHTML=D.cats.map(c=>bar(...c)).join('');
 $('regions').innerHTML=D.regions.map(r=>bar(...r)).join('');
 $('close').innerHTML=D.cats.filter(c=>c[1]<c[2]).sort((a,b)=>(b[1]/b[2])-(a[1]/a[2])).slice(0,8).map(c=>bar(c[0]+` (${c[2]-c[1]} left)`,c[1],c[2])).join('')||'<div class="note">Everything is done.</div>';
+$('sets').innerHTML=D.sets.sort((a,b)=>(a[2]-a[1])-(b[2]-b[1])||b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,8).map(s=>bar(s[0],s[1],s[2])+`<div class="note">missing ${esc(s[3].join(', '))}</div>`).join('')||'<div class="note">No sets partly collected.</div>';
 $('kills').innerHTML=D.kills.map(([n,c])=>`<div><span>${esc(n)}</span><em>${c.toLocaleString()}</em></div>`).join('')||'<div class="note">No kills counted yet.</div>';
 // progress over play time: one line, y = percent complete, x = hours played
 (function(){
@@ -207,7 +212,7 @@ if __name__ == '__main__':
     d = gather(game, cfg[game])
     title = 'Breath of the Wild' if game == 'botw' else 'Tears of the Kingdom'
     out = HERE / f'{game}-stats.html'
-    out.write_text(PAGE % {'title': html.escape(title), 'saved': d['saved'], 'data': json.dumps(d).replace('</', '<\\/')}, encoding='utf-8')
+    out.write_text(PAGE % {'deaths': "The game doesn't keep a death count." if game == 'botw' else "No death count: I couldn't find one in the save.", 'title': html.escape(title), 'saved': d['saved'], 'data': json.dumps(d).replace('</', '<\\/')}, encoding='utf-8')
     print(f"{d['play'] // 3600}h played, {sum(k[1] for k in d['kills'])} kills, {d['done']}/{d['total']} done, {d['cooked']} dishes\n{out}")
     if '--no-open' not in sys.argv:
         webbrowser.open(out.as_uri())

@@ -8,9 +8,12 @@ One app window with a tab per tool. It rebuilds every tab by itself a few second
 | Tab | BotW | TotK |
 |---|---|---|
 | **Progress** | shrines, koroks, quests, memories, bosses, compendium, places; **blood moon timer**; built-in map | shrines, lightroots, koroks, caves, wells, Addison signs, bosses, compendium and more; built-in map (Sky / Surface / Depths) |
-| **Armor upgrades** | every piece you own, next Great Fairy upgrade, what you're short, set totals, full shopping list | same |
+| **Map** | everything placed in the world, search, place names, farming routes (Best spot), enemy colors at your progress | same, plus Sky and Depths, what you've killed, routes around Depths walls |
+| **Armor upgrades** | next Great Fairy upgrade, what you're short, set totals, shopping list, don't-sell list, where to get every piece you're missing | same |
 | **Fuse planner** | | best fuse material for each weapon, fuse plan, arrows |
-| **Cooking** | botwcooking.com with your bag filled in | same |
+| **Cooking** | botwcooking.com with your bag filled in, and **Recipes I can cook** (every dish your bag can make, and which you've never made) | same |
+| **Shops** | what every shop and merchant sells and where, plus who you've talked to | shops |
+| **Stats** | play time, kills, completion by region, progress over time, compare with someone, and the **Photo journal** | same |
 
 Mods are picked up automatically and everything also works without them (recipes, stats and names come from the mod when it changes them).
 It only reads saves and game files. It never changes them.
@@ -41,11 +44,12 @@ To update: replace the `.py` files (or `git pull`) and run `py -3 setup.py` agai
 
 ## Using it
 
-- Pick the game and tab in the pane's header. **Refresh** rereads the newest save of every game you have open;
+- **Tabs**: close one with its x (or middle-click), add any tab with **+**, drag one onto a pane's edge to split the view
+  or onto the window's edge to dock it. Cooking and Stats each hold two pages; switch with the buttons under the tabs.
+- **Refresh** rereads the newest save of every game you have open;
   **Auto** does it a few seconds after each save.
-- **Split view**: the layout buttons top left show 1 to 4 panes (side by side, stacked, a big pane plus two small,
-  or a 2x2 grid). Each pane has its own game and tab, so BotW and TotK can be open at once. Drag the line between
-  two panes to resize them (double-click it to even them out). Layout, sizes and tabs are remembered.
+- **Layouts**: the buttons top left arrange your open tabs in 1 to 4 panes. Drag the line between two panes to resize
+  them (double-click it to even them out). Everything is remembered.
 - The app runs a tiny server on `127.0.0.1:8737` (this PC only) and closes itself 2 minutes after its window is closed.
   Opening the shortcut again just reopens the window.
 - Armor page: the green glowing box means something can be upgraded now (click it to show only those).
@@ -86,6 +90,9 @@ Nothing from the games is in this repo; each PC builds its own copies (`icon-cac
 | `fuse.py` | TotK fuse planner (also has the mod-aware TotK file reader) |
 | `export.py`, `botw_inv.py`, `totk_inv.py` | cooking page with your bag |
 | `icons_tex.py` | game icons to PNG |
+| `prep.py`, `world_index.py`, `worldmap.py`, `web/worldmap.js`, `web/routes.js`, `web/walls.js` | shared data, and the Map tab with its routes |
+| `totk_moon.py` | TotK: killed since the last blood moon, and the estimate |
+| `recipes.py`, `shops.py`, `armor_where.py`, `stats.py`, `journal.py` | recipes, shops, where to get armor, stats, photo journal |
 | `map_tiles.py`, `web/progress-map.js`, `web/progress-map.css` | the built-in map: tiles from the game files, and the map on the progress page |
 | `progress_icons.py` | pictures on the progress page |
 | `web/leaflet/` | Leaflet, the map library (bundled so the map works offline) |

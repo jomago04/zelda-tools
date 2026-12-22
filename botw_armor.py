@@ -238,8 +238,8 @@ def build(game, sav):
 
     owned = [piece(a, True) for a in owned_ids]
     bases = {pc['base'] for pc in owned}
-    missing = [piece(a, False) for a in armor if a not in prev and a in nxt and a not in bases]
-    seen = {(pc['name'], pc['part']) for pc in owned if pc['max']}
+    missing = [piece(a, False) for a in armor if a not in prev and not a.endswith('_B') and a not in bases]
+    seen = {(pc['name'], pc['part']) for pc in owned}
     uniq = []
     for pc in sorted(missing, key=lambda pc: -pc['max']):
         if (pc['name'], pc['part']) not in seen and not pc['name'].endswith('(no in-game name)'):

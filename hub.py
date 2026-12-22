@@ -16,6 +16,7 @@ PY = Path(sys.executable)
 if PY.name.lower() == 'pythonw.exe' and (PY.parent / 'python.exe').exists():
     PY = PY.parent / 'python.exe'  # child scripts print; run them with the console build (no window: CREATE_NO_WINDOW)
 
+# (key, label, page, script, the tab it lives inside if it isn't one of its own)
 GAMES = {
     'totk': {'title': 'Tears of the Kingdom', 'saves': ('profile/save', 'progress.sav'), 'tabs': [
         ('progress', 'Progress', 'totk-progress.html', ['progress.py', 'totk', '--no-open']),
@@ -23,22 +24,23 @@ GAMES = {
         ('fuse', 'Fuse planner', 'totk-fuse.html', ['fuse.py', '--no-open']),
         ('armor', 'Armor upgrades', 'totk-armor.html', ['armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-totk.html', ['export.py', 'totk', '--no-open']),
-        ('recipes', 'Recipes', 'totk-recipes.html', ['recipes.py', 'totk', '--no-open']),
+        ('recipes', 'Recipes', 'totk-recipes.html', ['recipes.py', 'totk', '--no-open'], 'cooking'),
         ('shops', 'Shops', 'totk-shops.html', ['shops.py', 'totk', '--page']),
         ('stats', 'Stats', 'totk-stats.html', ['stats.py', 'totk', '--no-open']),
-        ('journal', 'Journal', 'totk-journal.html', ['journal.py', 'totk']),
+        ('journal', 'Journal', 'totk-journal.html', ['journal.py', 'totk'], 'stats'),
     ]},
     'botw': {'title': 'Breath of the Wild', 'saves': ('save', 'game_data.sav'), 'tabs': [
         ('progress', 'Progress', 'botw-progress.html', ['progress.py', 'botw', '--no-open']),
         ('map', 'Map', 'botw-map.html', ['worldmap.py', 'botw', '--no-open']),
         ('armor', 'Armor upgrades', 'botw-armor.html', ['botw_armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-botw.html', ['export.py', 'botw', '--no-open']),
-        ('recipes', 'Recipes', 'botw-recipes.html', ['recipes.py', 'botw', '--no-open']),
+        ('recipes', 'Recipes', 'botw-recipes.html', ['recipes.py', 'botw', '--no-open'], 'cooking'),
         ('shops', 'Shops', 'botw-shops.html', ['shops.py', 'botw', '--page']),
         ('stats', 'Stats', 'botw-stats.html', ['stats.py', 'botw', '--no-open']),
-        ('journal', 'Journal', 'botw-journal.html', ['journal.py', 'botw']),
+        ('journal', 'Journal', 'botw-journal.html', ['journal.py', 'botw'], 'stats'),
     ]},
 }
+LATE = {'recipes', 'stats'}  # these read what the Armor page works out, so they build after it
 PAGES = {t[2] for g in GAMES.values() for t in g['tabs']}
 
 sys.path.insert(0, str(HERE))  # local modules (map_tiles); -I leaves the script folder off the path
@@ -64,7 +66,7 @@ def newest_save(game):
 
 
 def build(game):
-    """rebuild every page of one game (in parallel), each from the newest save"""
+    """rebuild every page of one game, each from the newest save: shared data first, then the pages side by side"""
     with lock:
         if state[game]['building']:
             return
@@ -84,11 +86,14 @@ def build(game):
             errors[tab] = [str(ex)]
             log(f'{game}/{tab} failed: {ex}')
 
-    threads = [threading.Thread(target=run, args=(t[0], t[3])) for t in GAMES[game]['tabs']]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    run('prep', ['prep.py', game])
+    errors.pop('prep', None)  # logged; a page that really needs it reports its own error
+    for late in (False, True):
+        threads = [threading.Thread(target=run, args=(t[0], t[3])) for t in GAMES[game]['tabs'] if (t[0] in LATE) == late]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
     with lock:
         st = state[game]
         st.update(building=False, built_for=for_mtime, built_at=time.time(), errors={k: v[0] for k, v in errors.items()})
@@ -144,6 +149,9 @@ main{flex:1;min-height:0;display:flex;padding:0}
 .tab .tx{background:none;border:0;color:var(--dim);width:20px;height:20px;margin:0 4px 0 2px;border-radius:4px;cursor:pointer;opacity:0;font-size:15px;line-height:1;padding:0}
 .tab:hover .tx,.tab.on .tx,.tab .tx:focus-visible{opacity:.7}.tab .tx:hover{opacity:1;background:#2f3a40;color:var(--text)}
 .tadd{background:none;border:0;color:var(--dim);font-size:18px;line-height:1;width:28px;margin-bottom:2px;cursor:pointer;border-radius:6px}.tadd:hover{color:var(--text);background:#232a2e}
+.psub{display:flex;gap:4px;padding:5px 8px;background:var(--bg);border-bottom:1px solid var(--line)}.psub[hidden]{display:none}
+.psub button{background:none;border:1px solid transparent;color:var(--dim);border-radius:14px;padding:2px 12px;cursor:pointer;font:inherit;font-size:12.5px}.psub button:hover{color:var(--text)}
+.psub button.on{background:#2f3a40;border-color:var(--line);color:var(--text)}
 .ghost{position:fixed;z-index:50;pointer-events:none;background:#2f3a40;border:1px solid var(--gold);color:var(--text);padding:3px 10px;border-radius:6px;font-size:13px;box-shadow:0 4px 14px #0008}
 .dockhint{position:fixed;z-index:40;pointer-events:none;background:rgba(212,180,90,.14);border:2px solid var(--gold);border-radius:6px;display:none}
 .menu{position:fixed;z-index:60;background:#1d2226;border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 8px 24px #000a;min-width:190px;max-height:70vh;overflow:auto}
@@ -184,18 +192,24 @@ const LAYOUTS={
 const count=t=>typeof t==='number'?1:t.k.reduce((n,c)=>n+count(c),0);
 const el=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
 const uid=()=>Math.random().toString(36).slice(2,10);
-const valid=x=>x&&GAMES[x.g]&&GAMES[x.g].tabs.some(t=>t[0]===x.t);
+const valid=x=>x&&GAMES[x.g]&&GAMES[x.g].tabs.some(t=>t[0]===x.t&&!t[3]);
+const lift=x=>{const t=x&&GAMES[x.g]&&GAMES[x.g].tabs.find(t=>t[0]===x.t&&t[3]);if(t){x.s=x.t;x.t=t[3]}return x};
 const tab=(g,t)=>({g,t,id:uid()});
 const leaf=(tabs,a=0)=>({tabs,a});
 const label=x=>GAMES[x.g].tabs.find(t=>t[0]===x.t)[1];
+// some tabs hold two pages (Cooking: optimizer + recipes); x.s is the one showing
+const TOPS=g=>GAMES[g].tabs.filter(t=>!t[3]);
+const SUBS=(g,t)=>GAMES[g].tabs.filter(x=>x[0]===t||x[3]===t).map(x=>x[0]);
+const SUBNAME={cooking:'Meal optimizer',recipes:'Recipes I can cook',stats:'Stats',journal:'Photo journal'};
+const cur=x=>x.s&&SUBS(x.g,x.t).includes(x.s)?x.s:x.t;
 const page=(g,t)=>GAMES[g].tabs.find(x=>x[0]===t)[2];
 const firstGame=GAMES[localStorage.getItem('hubGame')]?localStorage.getItem('hubGame'):gameList[0];
-const allOf=g=>GAMES[g].tabs.map(t=>tab(g,t[0]));
+const allOf=g=>TOPS(g).map(t=>tab(g,t[0]));
 
 // ---- the layout: a tree of splits {d:'row'|'col', k:[...], s:[sizes]} whose leaves are panes {tabs:[{g,t,id}], a:active}
 function leaves(n,out=[]){if(n.tabs)out.push(n);else n.k.forEach(c=>leaves(c,out));return out}
 function tidy(n){
- if(n.tabs){const cur=n.tabs[n.a|0],seenT=new Set();n.tabs=n.tabs.filter(x=>valid(x)&&!seenT.has(x.g+'|'+x.t)&&seenT.add(x.g+'|'+x.t));if(cur&&n.tabs.includes(cur))n.a=n.tabs.indexOf(cur);n.tabs.forEach(x=>{if(!x.id)x.id=uid()});if(!n.tabs.length)return null;n.a=Math.min(Math.max(0,n.a|0),n.tabs.length-1);return n}
+ if(n.tabs){const cur=n.tabs[n.a|0],seenT=new Set();n.tabs=n.tabs.map(lift).filter(x=>valid(x)&&!seenT.has(x.g+'|'+x.t)&&seenT.add(x.g+'|'+x.t));if(cur&&n.tabs.includes(cur))n.a=n.tabs.indexOf(cur);n.tabs.forEach(x=>{if(!x.id)x.id=uid()});if(!n.tabs.length)return null;n.a=Math.min(Math.max(0,n.a|0),n.tabs.length-1);return n}
  const k=[],s=[];n.k.forEach((c,i)=>{const t=tidy(c);if(t){k.push(t);s.push(n.s&&n.s[i]>0?n.s[i]:1)}});
  if(!k.length)return null;if(k.length===1)return k[0];
  // a split inside a split of the same direction folds into it
@@ -209,13 +223,20 @@ function fromOld(){  // the earlier fixed layouts: each pane showed one game wit
  return {root:conv(LAYOUTS[o.mode].tree,'r'),mode:o.mode}}
 let D=JSON.parse(localStorage.getItem('hubDock')||'null')||fromOld()||{root:leaf(allOf(firstGame),0),mode:'1'};
 D.root=tidy(D.root)||leaf(allOf(firstGame));
+// tabs that came with an update: open each once, beside that game's other tabs (closing it afterwards sticks)
+{const known=D.known||Object.fromEntries(gameList.map(g=>[g,['progress','map','fuse','armor','cooking']]));
+ gameList.forEach(g=>{const ls=leaves(D.root),of=l=>l.tabs.filter(x=>x.g===g).length,home=ls.reduce((a,b)=>of(b)>of(a)?b:a);
+  TOPS(g).forEach(([t])=>{if((known[g]||[]).includes(t)||!of(home)||ls.some(l=>l.tabs.some(x=>x.g===g&&x.t===t)))return;home.tabs.push(tab(g,t))})});
+ D.known=Object.fromEntries(gameList.map(g=>[g,TOPS(g).map(t=>t[0])]));localStorage.setItem('hubDock',JSON.stringify(D))}
 const save=()=>localStorage.setItem('hubDock',JSON.stringify(D,(k,v)=>k==='_el'?undefined:v));
 function parentOf(n,p=D.root){if(p.tabs)return null;for(const c of p.k){if(c===n)return p;const r=parentOf(n,c);if(r)return r}return null}
 
 let st={},seen={},started=null;
 const auto=$('auto');auto.checked=localStorage.getItem('hubAuto')!=='0';auto.onchange=()=>localStorage.setItem('hubAuto',auto.checked?'1':'0');
 const openGames=()=>[...new Set(leaves(D.root).flatMap(l=>l.tabs.map(x=>x.g)))];
-const frames=new Map();  // tab id -> its iframe (kept while the tab is open, so switching tabs keeps its place)
+const frames=new Map();  // 'tab id/page' -> its iframe (kept while the tab is open, so switching tabs keeps its place)
+const fkey=x=>x.id+'/'+cur(x);
+const framesOf=x=>[...frames].filter(([k])=>k.startsWith(x.id+'/'));
 const SKIN='*{scrollbar-width:thin;scrollbar-color:#3d474d transparent}';
 function skin(f){try{const d=f.contentDocument;if(d&&d.head&&!d.getElementById('zt-skin')){const s=d.createElement('style');s.id='zt-skin';s.textContent=SKIN;d.head.appendChild(s)}}catch(e){}}
 function keep(f,same){if(!same)return;try{const y=f.contentWindow.scrollY;f.addEventListener('load',()=>{try{f.contentWindow.scrollTo(0,y)}catch(e){}},{once:true})}catch(e){}}
@@ -226,7 +247,7 @@ function draw(){
  let r=node(D.root);if(D.root.tabs){const b=el('div','box row');b.appendChild(r);r=b}
  $('main').appendChild(r);
  const live=new Set(leaves(D.root).flatMap(l=>l.tabs.map(x=>x.id)));
- [...frames.keys()].forEach(k=>{if(!live.has(k))frames.delete(k)});
+ [...frames.keys()].forEach(k=>{if(!live.has(k.split('/')[0]))frames.delete(k)});
  $('layouts').querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.m===D.mode);b.setAttribute('aria-pressed',String(b.dataset.m===D.mode))});
  render()}
 function node(n){
@@ -249,13 +270,13 @@ function splitter(n,i,box){
 function paneEl(n){
  const pe=el('section','pane');pe._leaf=n;pe.setAttribute('aria-label','Pane');
  const head=el('div','phead'),strip=el('div','tabs');strip.setAttribute('role','tablist');head.appendChild(strip);
- const body=el('div','pbody'),empty=el('div','empty');body.appendChild(empty);
- pe.append(head,body);n._el={pe,strip,body,empty};
+ const body=el('div','pbody'),empty=el('div','empty'),sub=el('div','psub');body.appendChild(empty);
+ pe.append(head,sub,body);n._el={pe,strip,sub,body,empty};
  fillStrip(n);showActive(n);return pe}
 function fillStrip(n){
  const P=n._el;if(!P)return;P.strip.innerHTML='';
  n.tabs.forEach((x,i)=>{
-  const t=el('div','tab'+(i===n.a?' on':'')+(st[x.g]&&st[x.g].errors&&st[x.g].errors[x.t]?' err':''));
+  const t=el('div','tab'+(i===n.a?' on':'')+(st[x.g]&&st[x.g].errors&&SUBS(x.g,x.t).some(k=>st[x.g].errors[k])?' err':''));
   const b=el('button','tl');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===n.a));
   b.title=GAMES[x.g].title+': '+label(x)+'. Drag to move it or split the view; middle-click to close.';
   if(multi){const g=el('span','g');g.textContent=SHORT(x.g);b.appendChild(g)}
@@ -272,18 +293,21 @@ function fillStrip(n){
 function showActive(n){
  const P=n._el;if(!P)return;const x=n.tabs[n.a];
  P.body.querySelectorAll('iframe').forEach(f=>{f.style.display='none'});
+ const subs=x?SUBS(x.g,x.t):[];P.sub.innerHTML='';P.sub.hidden=subs.length<2;
+ if(subs.length>1)subs.forEach(k=>{const b=el('button',k===cur(x)?'on':'');b.type='button';b.textContent=SUBNAME[k]||k;b.setAttribute('aria-pressed',String(k===cur(x)));
+  b.onclick=()=>{x.s=k;save();showActive(n)};P.sub.appendChild(b)});
  if(!x){P.empty.style.display='flex';P.empty.textContent='No tabs open. Press + to open one.';return}
  const s=st[x.g];
  if(!s||!s.built_at){P.empty.style.display='flex';P.empty.textContent=s&&s.building?'Building '+GAMES[x.g].title+' from your save...':'No pages yet for '+GAMES[x.g].title+'. Press Refresh.';return}
  P.empty.style.display='none';
- const url='/p/'+page(x.g,x.t)+'?v='+s.built_at;
- let f=frames.get(x.id);
- if(!f||f.parentNode!==P.body){f=el('iframe');f.title=GAMES[x.g].title+' '+label(x);f.addEventListener('load',()=>{f.dataset.ready='1';skin(f)});P.body.appendChild(f);frames.set(x.id,f)}
+ const url='/p/'+page(x.g,cur(x))+'?v='+s.built_at;
+ let f=frames.get(fkey(x));
+ if(!f||f.parentNode!==P.body){f=el('iframe');f.title=GAMES[x.g].title+' '+label(x);f.addEventListener('load',()=>{f.dataset.ready='1';skin(f)});P.body.appendChild(f);frames.set(fkey(x),f)}
  f.style.display='';
  if(f.dataset.url!==url){keep(f,f.dataset.url&&f.dataset.url.split('?')[0]===url.split('?')[0]);f.dataset.url=url;f.dataset.ready='';f.src=url}}
 function activate(n,i){n.a=i;D.last=n.tabs[i]&&n.tabs[i].g;if(D.last)localStorage.setItem('hubGame',D.last);save();fillStrip(n);showActive(n)}
 function closeTab(n,i){
- const x=n.tabs.splice(i,1)[0];const f=frames.get(x.id);if(f)f.remove();frames.delete(x.id);
+ const x=n.tabs.splice(i,1)[0];framesOf(x).forEach(([k,f])=>{f.remove();frames.delete(k)});
  if(i<n.a||n.a>=n.tabs.length)n.a=Math.max(0,n.a-1);
  D.mode=null;
  if(!n.tabs.length&&n!==D.root){D.root=tidy(D.root)||leaf([]);save();draw();return}
@@ -297,7 +321,7 @@ function menu(n,anchor){
  const m=el('div','menu');m._for=n;m.setAttribute('role','menu');
  gameList.forEach(g=>{
   if(multi){const h=el('h4');h.textContent=GAMES[g].title;m.appendChild(h)}
-  GAMES[g].tabs.forEach(([t,lab])=>{const b=el('button');b.type='button';b.setAttribute('role','menuitem');b.textContent=lab;
+  TOPS(g).forEach(([t,lab])=>{const b=el('button');b.type='button';b.setAttribute('role','menuitem');b.textContent=lab;
    const here=n.tabs.findIndex(x=>x.g===g&&x.t===t);if(here>=0){const e=el('em');e.textContent='open here';b.appendChild(e)}
    b.onclick=()=>{closeMenu();if(here>=0){activate(n,here);return}n.tabs.push(tab(g,t));D.mode=null;activate(n,n.tabs.length-1);render()};
    m.appendChild(b)})});
@@ -382,7 +406,7 @@ async function poll(){try{st=await (await fetch('/api/status')).json()}catch(e){
   if(seen[g]!==s.built_at){seen[g]=s.built_at;
    leaves(D.root).forEach(l=>{if(!l.tabs.some(x=>x.g===g))return;
     // hidden tabs of this game rebuild when next shown; the shown one reloads now
-    l.tabs.forEach((x,i)=>{if(x.g===g&&i!==l.a){const f=frames.get(x.id);if(f){f.remove();frames.delete(x.id)}}});
+    l.tabs.forEach((x,i)=>{if(x.g===g)framesOf(x).forEach(([k,f])=>{if(i!==l.a||k!==fkey(x)){f.remove();frames.delete(k)}})});
     fillStrip(l);showActive(l)})}
   if(auto.checked&&s.stale&&!s.building&&s.save_age>4&&openGames().includes(g))refresh(g)}
  render()}
@@ -396,9 +420,9 @@ Object.entries(LAYOUTS).forEach(([m,L])=>{const b=el('button');b.type='button';b
 window.addEventListener('message',e=>{const m=e.data;if(!m||m.type!=='zt-open'||!valid({g:m.game,t:m.tab}))return;
  const ls=leaves(D.root);let L=null,idx=-1;
  ls.forEach(l=>{const j=l.tabs.findIndex(x=>x.g===m.game&&x.t===m.tab);if(j>=0&&(!L||l.a===j)){L=l;idx=j}});
- if(!L){L=ls.find(l=>l.tabs.some(x=>{const f=frames.get(x.id);return f&&f.contentWindow===e.source}))||ls[0];L.tabs.push(tab(m.game,m.tab));idx=L.tabs.length-1}
+ if(!L){L=ls.find(l=>l.tabs.some(x=>framesOf(x).some(([,f])=>f.contentWindow===e.source)))||ls[0];L.tabs.push(tab(m.game,m.tab));idx=L.tabs.length-1}
  activate(L,idx);render();
- const f=frames.get(L.tabs[idx].id);if(!f)return;
+ const f=frames.get(fkey(L.tabs[idx]));if(!f)return;
  const send=()=>{try{f.contentWindow.postMessage(Object.assign({type:'zt-goto'},m.goto||{}),'*')}catch(x){}};
  if(f.dataset.ready)send();else f.addEventListener('load',()=>setTimeout(send,400),{once:true})});
 poll().then(()=>{draw();openGames().forEach(g=>{if(!st[g]||!st[g].built_at)refresh(g)})});
@@ -425,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
         last_seen = time.time()
         u = urlparse(self.path)
         if u.path == '/':
-            tabs = {g: {'title': v['title'], 'tabs': [t[:3] for t in v['tabs']]} for g, v in games.items()}
+            tabs = {g: {'title': v['title'], 'tabs': [[*t[:3], t[4] if len(t) > 4 else ''] for t in v['tabs']]} for g, v in games.items()}
             return self.send(200, SHELL.replace('%(games)s', json.dumps(tabs)))
         if u.path == '/api/status':
             return self.send(200, json.dumps({**status(), '_started': STARTED, '_code': CODE}), 'application/json')

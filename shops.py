@@ -12,17 +12,27 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import world_index  # noqa: E402
 
-GOODS = re.compile(rb'(?:Armor|Item|Weapon|Obj|Animal|BeeHome|PlayerStole2|Get)_[A-Za-z0-9_]+')
-VERSION = 4
+VERSION = 5
 
 
-def _botw(folder, info_names):
+def _botw(folder):
+    import aamp
     from botw_armor import BotW
     from botw_inv import sarc
     g = BotW(folder)
     info, _ = g.actor_info()
     out = {}
     seen = set()
+    keys = ['Header', 'TableNum', 'ColumnNum', 'Normal', 'Ancient'] + [f'{k}{i:03d}' for k in ('ItemName', 'ItemAdjustPrice') for i in range(1, 256)]
+
+    def price(x, table, adjust, npc):
+        """what the shop asks: Kilton takes mon; Robbie's crafting list has its own price and wants parts too"""
+        r = info[x]
+        if table == 'Ancient' and (r.get('itemCreatingPrice') or 0) > 0:
+            return f"{r['itemCreatingPrice']} rupees + parts"
+        p = (r.get('itemBuyingPrice') or 0) + (adjust or 0)
+        return f"{p} {'mon' if 'Mamono' in npc else 'rupees'}" if p > 0 else None
+
     for _, romfs, aoc in g.roots:  # mods first, so their shops win
         for root in (romfs, aoc):
             d = root / 'Actor' / 'Pack'
@@ -40,13 +50,14 @@ def _botw(folder, info_names):
                 b = next((v for k, v in pk.items() if k.endswith('.bshop')), None)
                 if not b:
                     continue
-                goods = []
-                for m in GOODS.findall(b):
-                    x = m.decode()
-                    if x in info and x not in goods:
-                        goods.append(x)
+                goods = {}
+                for table, rows in aamp.parse(b, keys)['objects'].items():
+                    for i in range(1, 256):
+                        x = isinstance(rows, dict) and rows.get(f'ItemName{i:03d}')
+                        if x and x in info and x not in goods:
+                            goods[x] = price(x, table, rows.get(f'ItemAdjustPrice{i:03d}'), a)
                 if goods:
-                    out[a] = [[x, info[x].get('itemBuyingPrice')] for x in goods]
+                    out[a] = [[x, p] for x, p in goods.items()]
     return out
 
 
@@ -81,7 +92,7 @@ def _totk(folder):
 
 
 def get(game):
-    """[{npc, name, place, spots: [[x, z, layer]], goods: [[actor, price or None]]}]"""
+    """[{npc, name, place, spots: [[x, z, layer]], goods: [[actor, price in words or None]]}]"""
     w = world_index.get(game)
     cfg = json.loads((HERE / 'config.json').read_text())
     stamp = f"{VERSION}|{w.get('stamp')}"
@@ -92,7 +103,7 @@ def get(game):
             return c['shops']
     except Exception:  # noqa: BLE001
         pass
-    raw = _botw(cfg[game], None) if game == 'botw' else _totk(cfg[game])
+    raw = _botw(cfg[game]) if game == 'botw' else _totk(cfg[game])
     actors = {a[0]: i for i, a in enumerate(w['actors'])}
     spots = {}
     for o in w['objects']:
@@ -121,6 +132,11 @@ def get(game):
     shops.sort(key=lambda s: (not s['spots'], s['place'], s['name'], s['npc']))
     cache.write_text(json.dumps({'stamp': stamp, 'shops': shops}), encoding='utf-8')
     return shops
+
+
+def roams(npc):
+    """merchants who walk or ride the roads instead of standing in one place"""
+    return 'Road' in npc or npc.startswith('Npc_HorseBuyer')
 
 
 def place_of(w, x, z, li):
@@ -204,8 +220,8 @@ let pshow=localStorage.getItem('people_show')||'not';
 function render(){const q=$('q').value.trim().toLowerCase();
  const list=D.shops.filter(s=>!q||(s.name+' '+s.place).toLowerCase().includes(q)||s.goods.some(g=>nm(g[0]).toLowerCase().includes(q)));
  $('sc').textContent=`${list.length} of ${D.shops.length}`;
- $('shops').innerHTML=list.map(s=>`<div class="shop"><div class="sh"><b>${esc(s.name||'Shop')}</b><span class="pl">${esc(s.place||'traveling, not on the map')}${s.spots.length>1?' &middot; '+s.spots.length+' spots':''}</span>${go(s.spots[0])}</div>`
-  +`<div class="goods">${s.goods.map(([a,p])=>`<span class="g${q&&nm(a).toLowerCase().includes(q)?' hit':''}">${ic(a)?`<img src="${ic(a)}" alt="">`:''}${esc(nm(a))}${p?`<em>${p}</em>`:''}</span>`).join('')}</div></div>`).join('')||'<div class="empty">No shop sells that.</div>';
+ $('shops').innerHTML=list.map(s=>`<div class="shop"><div class="sh"><b>${esc(s.name||(s.roams?'Traveling merchant':'Shop'))}</b><span class="pl">${esc(s.place||(s.spots.length?'':s.roams?'travels the roads':'spot not found'))}${s.spots.length>1?' &middot; '+s.spots.length+' spots':''}</span>${go(s.spots[0])}</div>`
+  +`<div class="goods">${s.goods.map(([a,p])=>`<span class="g${q&&nm(a).toLowerCase().includes(q)?' hit':''}">${ic(a)?`<img src="${ic(a)}" alt="">`:''}${esc(nm(a))}${p?`<em>${esc(p.replace(' rupees',''))}</em>`:''}</span>`).join('')}</div></div>`).join('')||'<div class="empty">No shop sells that.</div>';
  if(!D.people.length){$('pwrap').innerHTML=D.game==='botw'?'':'<h2>People <span>TotK saves don&#39;t record who you&#39;ve talked to, so this is BotW only.</span></h2>';return}
  const talked=D.people.filter(p=>p.talked).length;
  const pl=D.people.filter(p=>(pshow==='all'||!p.talked)&&(!q||(p.name+' '+p.place).toLowerCase().includes(q)));
@@ -235,7 +251,7 @@ def page(game):
         g = Game(cfg['totk'])
     names, _ = g.names()
     # Great Fairies upgrade armor rather than sell it; leave out things with no in-game name
-    sh = [dict(s, goods=[x for x in s['goods'] if names.get(x[0])]) for s in sh if not s['npc'].startswith('Npc_DressFairy')]
+    sh = [dict(s, name=s['name'] or names.get(s['npc'], ''), roams=roams(s['npc']), goods=[x for x in s['goods'] if names.get(x[0])]) for s in sh if not s['npc'].startswith('Npc_DressFairy')]
     sh = [s for s in sh if s['goods']]
     goods = {a for s in sh for a, _ in s['goods']}
     try:

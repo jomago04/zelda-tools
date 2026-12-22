@@ -148,11 +148,11 @@ def build(game, sav):
 
     owned = [piece(a, True) for a in owned_ids]
     owned_bases = {pc['base'] for pc in owned}
-    # every upgradable piece in the game you don't have yet (hood-down _B copies and dupes left out)
-    missing = [piece(a, False) for a in armor if a not in prev and a in nxt and not a.endswith('_B')
+    # every piece in the game you don't have yet, upgradable or not (hood-down _B copies and dupes left out)
+    missing = [piece(a, False) for a in armor if a not in prev and not a.endswith('_B')
                and a.removesuffix('_B') not in owned_bases]
     # alternate copies of the same piece (conversion targets, the mod's _2 versions) count as one piece
-    seen = {(pc['name'], pc['part']) for pc in owned if pc['max']}
+    seen = {(pc['name'], pc['part']) for pc in owned}
     uniq = []
     for pc in sorted(missing, key=lambda pc: -pc['max']):
         if (pc['name'], pc['part']) not in seen:
@@ -397,14 +397,14 @@ def build_page(p, sav):
             at = f' data-x="{s["x"]:.1f}" data-z="{s["z"]:.1f}" data-l="{s["l"]}"' if s['x'] is not None else ''
             go = f' <a href="#" class="goto"{at}>on Map</a>' if at else ''
             if s['t'] == 'shop':
-                txt = f'Sold by {e(s["who"])}' + (f' in {e(s["place"])}' if s['place'] else '') + (f' &middot; {s["price"]} rupees' if s['price'] else '')
+                txt = f'Sold by {e(s["who"])}' + (f' in {e(s["place"])}' if s['place'] else '') + (f' &middot; {s["price"]}' if s['price'] else '') + (' (mostly pieces you&#39;ve had before)' if s['who'] == 'Granté' else '')
             elif s['t'] == 'chest':
                 txt = 'In a chest' + (f' near {e(s["place"])}' if s['place'] else '')
             else:
                 txt = 'Lying' + (f' near {e(s["place"])}' if s['place'] else ' out in the world')
             out.append(f'<div>{txt}{go}</div>')
         if not out:
-            out.append(f'<div>A quest, boss or event reward: <a target="_blank" href="{e(links.wiki(pc["name"]))}">how to get it</a></div>')
+            out.append(f'<div>Not in a shop or overworld chest (shrine, quest or DLC): <a target="_blank" href="{e(links.wiki(pc["name"]))}">how to get it</a></div>')
         return '<div class="wh">' + ''.join(out) + '</div>'
     img = lambda a, cls='': f'<img class="{cls}" src="{pics[a]}" alt="" loading="lazy">' if a and a in pics else ''
 
@@ -478,6 +478,11 @@ def build_page(p, sav):
     gtag = 'botw' if str(p.get('title', '')).startswith('BotW') else 'totk'
     try:
         (HERE / f'keep-{gtag}.json').write_text(json.dumps({m: [mname.get(m, m), n, have.get(m, 0)] for m, n in keep.items()}), encoding='utf-8')
+    except OSError:
+        pass
+    try:  # how complete each set is, for "closest to done" on the Stats page
+        (HERE / f'sets-{gtag}.json').write_text(json.dumps([[st['name'], sum(pc['owned'] for pc in st['pieces']), len(st['pieces']),
+                                                            [pc['name'] for pc in st['pieces'] if not pc['owned']]] for st in p['sets']]), encoding='utf-8')
     except OSError:
         pass
     krows = sorted(keep.items(), key=lambda x: (have.get(x[0], 0) <= x[1], mname.get(x[0], x[0])))

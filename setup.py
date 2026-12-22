@@ -99,7 +99,8 @@ def main():
     sys.path.insert(0, str(HERE))
     import hub
     for game in cfg:
-        for _key, label, page, args in hub.GAMES[game]['tabs']:
+        tabs = sorted(hub.GAMES[game]['tabs'], key=lambda t: t[0] in hub.LATE)  # Recipes and Stats read what Armor writes
+        for label, args in [('shared data (a minute the first time)', ['prep.py', game])] + [(t[1], t[3]) for t in tabs]:
             r = subprocess.run([sys.executable, '-I', str(HERE / args[0]), *args[1:]], cwd=HERE,
                                capture_output=True, text=True)
             lines = (r.stdout if r.returncode == 0 else r.stderr).strip().splitlines()

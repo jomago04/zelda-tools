@@ -94,11 +94,7 @@
   }
 
   // ---- what each spot gives
-  function dropTable(actor, layerName) {
-    const d = world.drops[actor];
-    if (!d) return null;
-    return (layerName === 'depths' && d.depths) ? d.depths : d.normal || Object.values(d)[0];
-  }
+  const dropTable = (actor, layerName) => M.dropRolls(actor, layerName);
   function candidates(li) {
     const layerName = W.layers[li];
     const b = map.getBounds(), inArea = (x, z) => R.area === 'all' || b.contains(L.latLng(z, x));

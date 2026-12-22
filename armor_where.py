@@ -1,5 +1,5 @@
 """Where to get each armor piece: shops that sell it (shops.py) and chests that hold it (the world index), each with
-its spot on the map. Pieces that come from quests or bosses aren't in either, so the page links Zelda Wiki for them."""
+its spot on the map. Pieces from shrines, quests or bosses aren't in either, so the page links Zelda Wiki for them."""
 import json
 import math
 import sys
@@ -11,7 +11,7 @@ sys.path.insert(0, str(HERE))
 
 def sources(game, chains):
     """chains: {piece id: [every actor in its upgrade chain]} -> {piece id: [source, ...]}
-    source = {'t': 'shop'|'chest'|'lying', 'who': name, 'place': place, 'price': rupees or None, 'x', 'z', 'l'}"""
+    source = {'t': 'shop'|'chest'|'lying', 'who': name, 'place': place, 'price': in words or None, 'x', 'z', 'l'}"""
     import world_index
     import shops
     try:
@@ -41,7 +41,7 @@ def sources(game, chains):
         for a, price in s['goods']:
             for pid in want.get(a, ()):
                 sp = s['spots'][0] if s['spots'] else None
-                out.setdefault(pid, []).append({'t': 'shop', 'who': s['name'] or 'a shop', 'place': s['place'], 'price': price,
+                out.setdefault(pid, []).append({'t': 'shop', 'who': s['name'] or ('a traveling merchant' if shops.roams(s['npc']) else 'a shop'), 'place': s['place'], 'price': price,
                                                 'x': sp[0] if sp else None, 'z': sp[1] if sp else None, 'l': sp[2] if sp else None})
     for o in w['objects']:
         a = w['actors'][o[4]][0]

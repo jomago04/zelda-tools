@@ -8,6 +8,7 @@ a blood moon happened in between. The next one is then due 144 to 168 minutes of
 disagree: Zelda Wiki says 144, others 168), at the midnight after that.
 Remembered in moon-totk.json beside this file (per PC, never in the repo). Only reads the save."""
 import json
+import os
 from pathlib import Path
 
 import totk_track as T
@@ -16,6 +17,16 @@ HERE = Path(__file__).resolve().parent
 STORE = HERE / 'moon-totk.json'
 ACTIVE = 0x3f8d9d86  # unnamed play-time counter in seconds; runs a little behind the total, so it seems to skip pauses
 TIMER = (144 * 60, 168 * 60)
+
+
+def _write(text):
+    """Progress and Map both keep this file, maybe at the same moment: swap the whole file in, never half of one"""
+    tmp = STORE.with_name(f'{STORE.stem}.{os.getpid()}.tmp')
+    try:
+        tmp.write_text(text)
+        os.replace(tmp, STORE)
+    except OSError:
+        tmp.unlink(missing_ok=True)
 
 
 def _killed(guids, enemy_ids):
@@ -60,7 +71,7 @@ def info(sav, world, ids):
     moons.sort()
     # keep the last 200 saves; old ones only matter for moons already found
     keep = dict(order[-200:])
-    STORE.write_text(json.dumps({'playtime': playtime, 'saves': {str(k): v for k, v in keep.items()}, 'moons': moons[-20:]}))
+    _write(json.dumps({'playtime': playtime, 'saves': {str(k): v for k, v in keep.items()}, 'moons': moons[-20:]}))
 
     last = moons[-1] if moons else None
     left = None

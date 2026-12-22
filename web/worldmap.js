@@ -179,10 +179,16 @@
     L.popup({closeButton: false, autoPanPadding: [40, 40], maxWidth: 320}).setLatLng(ev.latlng).setContent(describe(best[2], best[3])).openOn(map);
   });
   const nameOf = a => (world && world.item_names[a]) || a;
-  function dropsHtml(actor, layer) {
+  // every roll made when one is killed. BotW rolls several tables together (normal = fang 30%, normal2 = horn 100%...)
+  function dropRolls(actor, layer) {
     const d = world && world.drops[actor];
-    if (!d) return '';
-    const t = (layer === 'depths' && d.depths) ? d.depths : d.normal || Object.values(d)[0];
+    if (!d) return null;
+    if (layer === 'depths' && d.depths) return d.depths;
+    const all = Object.keys(d).filter(k => /^normal\d*$/.test(k)).flatMap(k => d[k]);
+    return all.length ? all : Object.values(d)[0];
+  }
+  function dropsHtml(actor, layer) {
+    const t = dropRolls(actor, layer);
     if (!t) return '';
     const rows = [];
     t.forEach(roll => roll.items.forEach(([a, p]) => rows.push(`<li>${esc(nameOf(a))} <span>${Math.round(p)}%${roll.n[1] > 1 ? ` &times;${roll.n[0]}-${roll.n[1]}` : ''}</span></li>`)));
@@ -425,7 +431,7 @@
     refreshOn(); sync();
   }
 
-  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false, hideProgress: () => setCats(false), gone,
+  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false, hideProgress: () => setCats(false), gone, dropRolls,
     get world() { return world; }, get layer() { return current; }, setLayer: l => setLayer(l), draw: () => draw(), describe: (t, i) => describe(t, i), nameOf: a => nameOf(a)};
   // ---- start: the drawing layer goes on last, once every helper above exists
   canvas = new Canvas();
