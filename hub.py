@@ -101,72 +101,161 @@ SHELL = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Zelda Tools</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root{--bg:#14171a;--card:#1d2226;--line:#2c3338;--text:#e8e6df;--dim:#9aa3a8;--good:#7bc47f;--gold:#d4b45a;--warn:#e7a07f}
+:root{--bg:#14171a;--card:#1d2226;--line:#2c3338;--text:#e8e6df;--dim:#9aa3a8;--good:#7bc47f;--gold:#d4b45a;--warn:#e7a07f;--focus:#6cb2e8}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,sans-serif;display:flex;flex-direction:column}
-.bar{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line);background:#171b1e;flex-wrap:wrap}
+.bar{display:flex;align-items:center;gap:14px;padding:8px 16px;border-bottom:1px solid var(--line);background:#171b1e;flex-wrap:wrap}
 .brand{font-weight:700;font-size:17px;letter-spacing:.2px;margin-right:4px}
 .seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
-.seg button{background:var(--card);color:var(--dim);border:0;padding:6px 13px;cursor:pointer;font:inherit;font-size:14px}
-.seg button.on{background:#2f3a40;color:var(--text)}
-.tabs{display:flex;gap:2px}.tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);
- padding:7px 12px;cursor:pointer;font:inherit;font-size:14px}.tabs button:hover{color:var(--text)}
-.tabs button.on{color:var(--text);border-bottom-color:var(--gold)}.tabs button.err{color:var(--warn)}
+.seg button{background:var(--card);color:var(--dim);border:0;padding:5px 11px;cursor:pointer;font:inherit;font-size:13px}
+.seg button.on{background:#2f3a40;color:var(--text)}.seg button:hover{color:var(--text)}
+.layouts button{padding:5px 8px;display:flex;align-items:center}
+.lay{display:grid;gap:2px;width:26px;height:18px}.lay i{background:#4a545a;border-radius:2px}.on .lay i{background:var(--gold)}
 .right{margin-left:auto;display:flex;align-items:center;gap:12px}
-.save{color:var(--dim);font-size:13px;text-align:right}.save b{color:var(--text);font-weight:600}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--good);display:inline-block;margin-right:6px;vertical-align:1px}
+.saves{display:flex;gap:14px;color:var(--dim);font-size:12px}.saves b{color:var(--text);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--good);display:inline-block;margin-right:5px;vertical-align:1px}
 .dot.stale{background:var(--gold)}.dot.busy{background:var(--gold);animation:p 1s infinite}@keyframes p{50%{opacity:.3}}
-.btn{background:#2f3a40;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 14px;cursor:pointer;font:inherit;font-size:14px}
+.btn{background:#2f3a40;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:5px 13px;cursor:pointer;font:inherit;font-size:14px}
 .btn:hover{background:#38454c}.btn.hot{background:#4a4228;border-color:#7a6a34}.btn:disabled{opacity:.6;cursor:default}
 label.auto{color:var(--dim);font-size:13px;display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none}
-.msg{padding:6px 18px;font-size:13px;color:var(--warn);background:#2a211d;border-bottom:1px solid var(--line);display:none}
-main{flex:1;position:relative}iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
-iframe.hide{display:none}
-.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim)}
+.msg{padding:6px 16px;font-size:13px;color:var(--warn);background:#2a211d;border-bottom:1px solid var(--line);display:none}
+main{flex:1;min-height:0;display:flex;padding:0}
+.box{display:flex;flex:1 1 0;min-width:0;min-height:0}.box.row{flex-direction:row}.box.col{flex-direction:column}
+.pane{display:flex;flex-direction:column;flex:1 1 0;min-width:180px;min-height:120px;background:var(--bg)}
+.phead{display:flex;align-items:center;gap:10px;padding:4px 8px;background:#171b1e;border-bottom:1px solid var(--line);flex-wrap:wrap;min-height:34px}
+.phead .tabs{display:flex;gap:2px;flex-wrap:wrap}.phead .tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);
+ padding:4px 9px;cursor:pointer;font:inherit;font-size:13px}.phead .tabs button:hover{color:var(--text)}
+.phead .tabs button.on{color:var(--text);border-bottom-color:var(--gold)}.phead .tabs button.err{color:var(--warn)}
+.pbody{flex:1;position:relative;min-height:0}.pbody iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+.pbody .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:14px;text-align:center;padding:20px}
+.split{flex:none;background:var(--line);position:relative;z-index:2}.split:hover,.split.drag{background:var(--gold)}
+.box.row>.split{width:5px;cursor:col-resize}.box.col>.split{height:5px;cursor:row-resize}
+.split::before{content:'';position:absolute}.box.row>.split::before{inset:0 -4px}.box.col>.split::before{inset:-4px 0}
+body.dragging iframe{pointer-events:none}body.dragging{user-select:none}
+body.single .phead .who{display:none}
+button:focus-visible,label:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 </style></head><body>
-<div class="bar"><span class="brand">Zelda Tools</span><div class="seg" id="games"></div><div class="tabs" id="tabs"></div>
-<div class="right"><div class="save" id="save"></div>
-<label class="auto" title="Rebuild by itself a few seconds after the game saves"><input type="checkbox" id="auto"> Auto</label>
-<button class="btn" id="refresh">Refresh</button></div></div>
+<div class="bar"><span class="brand">Zelda Tools</span>
+<div class="seg layouts" id="layouts" role="group" aria-label="Layout"></div>
+<div class="right"><div class="saves" id="saves"></div>
+<label class="auto" title="Rebuild by itself a few seconds after a game saves"><input type="checkbox" id="auto"> Auto</label>
+<button class="btn" id="refresh" title="Reread the newest save of every game that's open">Refresh</button></div></div>
 <div class="msg" id="msg"></div>
-<main id="main"><div class="empty" id="empty">Building your pages...</div></main>
+<main id="main"></main>
 <script>
 const GAMES=%(games)s;
-const frames={};let game=null,tab=null,st={},seen={};
 const $=id=>document.getElementById(id);
+const SHORT=g=>g==='totk'?'TotK':g==='botw'?'BotW':g.toUpperCase();
+// layouts: a tree of splits; numbers are panes
+const LAYOUTS={
+ '1':{name:'One',tree:0,grid:'"a"',cells:1},
+ '2c':{name:'Side by side',tree:{d:'row',k:[0,1]},grid:'"a b"'},
+ '2r':{name:'Stacked',tree:{d:'col',k:[0,1]},grid:'"a" "b"'},
+ '3l':{name:'Big left',tree:{d:'row',k:[0,{d:'col',k:[1,2]}]},grid:'"a b" "a c"'},
+ '3r':{name:'Big right',tree:{d:'row',k:[{d:'col',k:[0,1]},2]},grid:'"a c" "b c"'},
+ '3t':{name:'Big top',tree:{d:'col',k:[0,{d:'row',k:[1,2]}]},grid:'"a a" "b c"'},
+ '4':{name:'Four',tree:{d:'col',k:[{d:'row',k:[0,1]},{d:'row',k:[2,3]}]},grid:'"a b" "c d"'},
+};
+const count=t=>typeof t==='number'?1:t.k.reduce((n,c)=>n+count(c),0);
+// saved state: layout, what each pane shows, split sizes
+const firstGame=GAMES[localStorage.getItem('hubGame')]?localStorage.getItem('hubGame'):Object.keys(GAMES)[0];
+let S=JSON.parse(localStorage.getItem('hubLayout')||'null')||{mode:'1',panes:[],sizes:{}};
+const gameList=Object.keys(GAMES);
+function paneDefault(i){const g=gameList[i%gameList.length]||firstGame;const tabs=GAMES[g].tabs.map(t=>t[0]);
+ return {g:i===0?firstGame:g,t:i===0?(localStorage.getItem('hubTab_'+firstGame)||tabs[0]):tabs[Math.floor(i/gameList.length)%tabs.length]}}
+for(let i=0;i<4;i++){if(!S.panes[i]||!GAMES[S.panes[i].g])S.panes[i]=paneDefault(i);
+ if(!GAMES[S.panes[i].g].tabs.some(x=>x[0]===S.panes[i].t))S.panes[i].t=GAMES[S.panes[i].g].tabs[0][0]}
+if(!LAYOUTS[S.mode])S.mode='1';
+const save=()=>localStorage.setItem('hubLayout',JSON.stringify(S));
+let st={},seen={},started=null;
 const auto=$('auto');auto.checked=localStorage.getItem('hubAuto')!=='0';auto.onchange=()=>localStorage.setItem('hubAuto',auto.checked?'1':'0');
-function frame(g,t){const k=g+'/'+t;if(!frames[k]){const f=document.createElement('iframe');f.className='hide';
- f.src='/p/'+GAMES[g].tabs.find(x=>x[0]===t)[2]+'?v='+(st[g]?st[g].built_at:0);f.dataset.v=st[g]?st[g].built_at:0;$('main').appendChild(f);frames[k]=f}return frames[k]}
-function show(g,t){game=g;tab=t||localStorage.getItem('hubTab_'+g)||GAMES[g].tabs[0][0];
- if(!GAMES[g].tabs.some(x=>x[0]===tab))tab=GAMES[g].tabs[0][0];
- localStorage.setItem('hubGame',g);localStorage.setItem('hubTab_'+g,tab);location.hash=g+'/'+tab;
- $('games').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
- $('tabs').innerHTML='';GAMES[g].tabs.forEach(([k,label])=>{const b=document.createElement('button');b.textContent=label;b.dataset.t=k;
-  b.classList.toggle('on',k===tab);if(st[g]&&st[g].errors[k])b.classList.add('err');b.onclick=()=>show(g,k);$('tabs').appendChild(b)});
- if(!st[g]||!st[g].built_at){render();return}
- $('empty').style.display='none';
- const f=frame(g,tab);if(+f.dataset.v!==st[g].built_at){keep(f);f.dataset.v=st[g].built_at;f.src='/p/'+GAMES[g].tabs.find(x=>x[0]===tab)[2]+'?v='+st[g].built_at}
- Object.values(frames).forEach(x=>x.classList.toggle('hide',x!==f));render()}
-function keep(f){try{const y=f.contentWindow.scrollY;f.addEventListener('load',()=>{try{f.contentWindow.scrollTo(0,y)}catch(e){}},{once:true})}catch(e){}}
-function render(){const s=st[game];if(!s)return;const busy=s.building,stale=s.stale&&!busy;
- $('save').innerHTML='<span class="dot'+(busy?' busy':stale?' stale':'')+'"></span>'+(busy?'Reading save...':stale?'New save, not shown yet':'Up to date')
-  +'<br><b>'+(s.slot||'')+'</b> saved '+s.saved;
+const page=(g,t)=>GAMES[g].tabs.find(x=>x[0]===t)[2];
+const panes=[];  // {el, iframe, idx}
+function openGames(){const n=count(LAYOUTS[S.mode].tree);return [...new Set(S.panes.slice(0,n).map(p=>p.g))]}
+
+function buildPane(i){
+ const p=S.panes[i],el=document.createElement('section');el.className='pane';el.setAttribute('aria-label','Pane '+(i+1));
+ const head=document.createElement('div');head.className='phead';
+ const who=document.createElement('div');who.className='seg who';
+ gameList.forEach(g=>{const b=document.createElement('button');b.type='button';b.textContent=SHORT(g);b.title=GAMES[g].title;
+  b.className=g===p.g?'on':'';b.setAttribute('aria-pressed',String(g===p.g));
+  b.onclick=()=>{if(p.g===g)return;p.g=g;const tabs=GAMES[g].tabs.map(x=>x[0]);if(!tabs.includes(p.t))p.t=localStorage.getItem('hubTab_'+g)||tabs[0];
+   if(!tabs.includes(p.t))p.t=tabs[0];save();layout()};who.appendChild(b)});
+ // single pane: the game switch sits in the pane header like before
+ const tabs=document.createElement('div');tabs.className='tabs';
+ GAMES[p.g].tabs.forEach(([k,label])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.t=k;
+  b.className=k===p.t?'on':'';if(st[p.g]&&st[p.g].errors[k])b.classList.add('err');
+  b.onclick=()=>{p.t=k;localStorage.setItem('hubTab_'+p.g,k);if(i===0)localStorage.setItem('hubGame',p.g);save();loadPane(i);head.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t===k))};
+  tabs.appendChild(b)});
+ head.append(who,tabs);
+ const body=document.createElement('div');body.className='pbody';
+ const empty=document.createElement('div');empty.className='empty';body.appendChild(empty);
+ el.append(head,body);
+ panes[i]={el,body,empty,iframe:null};
+ return el}
+
+function loadPane(i){const p=S.panes[i],P=panes[i];if(!P)return;const s=st[p.g];
+ if(!s||!s.built_at){P.empty.style.display='flex';P.empty.textContent=s&&s.building?'Building '+GAMES[p.g].title+' from your save...':'No pages yet for '+GAMES[p.g].title+'. Press Refresh.';
+  if(P.iframe){P.iframe.remove();P.iframe=null}return}
+ P.empty.style.display='none';
+ const url='/p/'+page(p.g,p.t)+'?v='+s.built_at;
+ if(!P.iframe){P.iframe=document.createElement('iframe');P.iframe.title=GAMES[p.g].title+' '+p.t;P.body.appendChild(P.iframe)}
+ if(P.iframe.dataset.url!==url){keep(P.iframe,P.iframe.dataset.url&&P.iframe.dataset.url.split('?')[0]===url.split('?')[0]);P.iframe.dataset.url=url;P.iframe.src=url}}
+function keep(f,same){if(!same)return;try{const y=f.contentWindow.scrollY;f.addEventListener('load',()=>{try{f.contentWindow.scrollTo(0,y)}catch(e){}},{once:true})}catch(e){}}
+
+function buildTree(t,path){
+ if(typeof t==='number')return buildPane(t);
+ const box=document.createElement('div');box.className='box '+t.d;
+ const ratio=S.sizes[path]||(1/t.k.length);
+ t.k.forEach((c,n)=>{const el=buildTree(c,path+n);
+  if(t.k.length===2)el.style.flex=(n===0?ratio:1-ratio)+' 1 0';
+  if(n>0){const sp=document.createElement('div');sp.className='split';sp.setAttribute('role','separator');sp.tabIndex=0;
+   sp.setAttribute('aria-orientation',t.d==='row'?'vertical':'horizontal');drag(sp,box,t.d,path);box.appendChild(sp)}
+  box.appendChild(el)});
+ return box}
+function drag(sp,box,d,path){
+ const apply=r=>{r=Math.min(.85,Math.max(.15,r));S.sizes[path]=r;const [a,,b]=box.children;a.style.flex=r+' 1 0';b.style.flex=(1-r)+' 1 0'};
+ sp.onpointerdown=ev=>{ev.preventDefault();sp.setPointerCapture(ev.pointerId);sp.classList.add('drag');document.body.classList.add('dragging');
+  const rc=box.getBoundingClientRect();
+  sp.onpointermove=e=>apply(d==='row'?(e.clientX-rc.left)/rc.width:(e.clientY-rc.top)/rc.height);
+  sp.onpointerup=()=>{sp.onpointermove=null;sp.classList.remove('drag');document.body.classList.remove('dragging');save()}};
+ sp.onkeydown=e=>{const k={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key];if(!k)return;e.preventDefault();apply((S.sizes[path]||.5)+k*.05);save()};
+ sp.ondblclick=()=>{apply(.5);save()}}
+
+function layout(){
+ const L=LAYOUTS[S.mode];document.body.classList.toggle('single',false);
+ $('main').innerHTML='';panes.length=0;
+ const root=buildTree(L.tree,'r');if(!root.classList.contains('box')){const b=document.createElement('div');b.className='box row';b.appendChild(root);$('main').appendChild(b)}else $('main').appendChild(root);
+ for(let i=0;i<count(L.tree);i++)loadPane(i);
+ $('layouts').querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.m===S.mode);b.setAttribute('aria-pressed',String(b.dataset.m===S.mode))});
+ render()}
+
+function render(){
+ const open=openGames();
+ $('saves').innerHTML=open.map(g=>{const s=st[g];if(!s)return'';const busy=s.building,stale=s.stale&&!busy;
+  return '<span title="'+GAMES[g].title+'"><span class="dot'+(busy?' busy':stale?' stale':'')+'"></span><b>'+SHORT(g)+'</b> '
+   +(busy?'reading save...':stale?'new save, not shown yet':(s.slot||'')+' saved '+s.saved)+'</span>'}).join('');
+ const busy=open.some(g=>st[g]&&st[g].building),stale=open.some(g=>st[g]&&st[g].stale&&!st[g].building);
  $('refresh').disabled=busy;$('refresh').textContent=busy?'Reading...':'Refresh';$('refresh').classList.toggle('hot',stale);
- const errs=Object.entries(s.errors);$('msg').style.display=errs.length?'block':'none';
- $('msg').textContent=errs.map(([k,v])=>GAMES[game].tabs.find(x=>x[0]===k)[1]+' could not be built: '+v).join('  |  ');
- if(!s.built_at){$('empty').style.display='flex';$('empty').textContent=busy?'Building your pages from your save...':'No pages yet. Press Refresh.'}}
-async function refresh(g){await fetch('/api/refresh?game='+(g||game),{method:'POST'});poll()}
-$('refresh').onclick=()=>refresh();
-let started=null;
-async function poll(){try{st=await (await fetch('/api/status')).json()}catch(e){$('save').textContent='Zelda Tools stopped. Run it again.';return}
+ const errs=open.flatMap(g=>Object.entries((st[g]||{}).errors||{}).map(([k,v])=>SHORT(g)+' '+GAMES[g].tabs.find(x=>x[0]===k)[1]+' could not be built: '+v));
+ $('msg').style.display=errs.length?'block':'none';$('msg').textContent=errs.join('  |  ')}
+
+async function refresh(g){await fetch('/api/refresh?game='+g,{method:'POST'});poll()}
+$('refresh').onclick=()=>openGames().forEach(refresh);
+async function poll(){try{st=await (await fetch('/api/status')).json()}catch(e){$('saves').textContent='Zelda Tools stopped. Run it again.';return}
  if(started&&st._started!==started){location.reload();return}started=st._started;delete st._started;
+ const n=count(LAYOUTS[S.mode].tree);
  for(const g in st){const s=st[g];
-  if(s.built_at&&seen[g]!==s.built_at){seen[g]=s.built_at;if(g===game)show(game,tab)}
-  if(auto.checked&&s.stale&&!s.building&&s.save_age>4)refresh(g)}
- if(game&&!frames[game+'/'+tab]&&st[game].built_at)show(game,tab);render()}
-Object.keys(GAMES).forEach(g=>{const b=document.createElement('button');b.textContent=g==='totk'?'TotK':'BotW';b.title=GAMES[g].title;b.dataset.g=g;b.onclick=()=>show(g);$('games').appendChild(b)});
-const h=location.hash.slice(1).split('/');
-poll().then(()=>show(GAMES[h[0]]?h[0]:(GAMES[localStorage.getItem('hubGame')]?localStorage.getItem('hubGame'):Object.keys(GAMES)[0]),h[1]));
+  if(seen[g]!==s.built_at){seen[g]=s.built_at;for(let i=0;i<n;i++)if(S.panes[i].g===g)loadPane(i)}
+  if(auto.checked&&s.stale&&!s.building&&s.save_age>4&&openGames().includes(g))refresh(g)}
+ render()}
+
+Object.entries(LAYOUTS).forEach(([m,L])=>{const b=document.createElement('button');b.type='button';b.dataset.m=m;b.title=L.name;b.setAttribute('aria-label',L.name+' layout');
+ const n=count(L.tree),cols=L.grid.split('"').filter(x=>x.trim()).map(r=>r.trim().split(' '));
+ const g=document.createElement('span');g.className='lay';g.style.gridTemplateAreas=L.grid;g.style.gridTemplateColumns='repeat('+cols[0].length+',1fr)';
+ 'abcd'.slice(0,n).split('').forEach(a=>{const c=document.createElement('i');c.style.gridArea=a;g.appendChild(c)});
+ b.appendChild(g);b.onclick=()=>{S.mode=m;save();layout()};$('layouts').appendChild(b)});
+poll().then(()=>{layout();openGames().forEach(g=>{if(!st[g]||!st[g].built_at)refresh(g)})});
 setInterval(poll,3000);
 </script></body></html>
 """
