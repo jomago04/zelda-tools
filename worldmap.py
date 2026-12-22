@@ -19,8 +19,8 @@ PAGE = """<!DOCTYPE html>
   <input type="search" id="find" placeholder="Search anything: Silent Princess, Hinox, a shrine..." autocomplete="off" aria-label="Search the map">
   <div id="results" class="results" role="listbox"></div>
   <div id="layerseg" class="seg wide" role="group" aria-label="Map layer"></div>
-  <section><h3>Your progress <label class="mini"><input type="checkbox" id="showdone"> finished</label></h3><div id="progress" class="groups"></div></section>
-  <section><h3>Everything in the world</h3><div id="world" class="groups"></div></section>
+  <section><h3>Your progress <span class="hbtns"><button type="button" class="hb" id="catsall" title="Show every category">All</button><button type="button" class="hb" id="catsnone" title="Hide every category">None</button><label class="mini"><input type="checkbox" id="showdone"> finished</label></span></h3><div id="progress" class="groups"></div></section>
+  <section><h3>Everything in the world <span class="hbtns"><button type="button" class="hb" id="kindsnone" title="Hide everything in this section">None</button></span></h3><div id="world" class="groups"></div></section>
   <section><h3>Map</h3><label class="row"><input type="checkbox" id="places" checked> Place names</label></section>
   <div class="foot" id="foot"></div>
  </aside>

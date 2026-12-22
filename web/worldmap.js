@@ -80,13 +80,12 @@
     const li = W.layers.indexOf(current), zoom = map.getZoom();
     const vis = (cx, cy, m) => cx > -m && cy > -m && cx < w + m && cy < h + m;
     // world objects: small dots by kind
-    if (world && S.kinds.length) {
-      const on = new Set(S.kinds.map(k => world.kinds.indexOf(k)));
+    if (world && S.kinds.length && actorOn.length) {
       const r = zoom < 0 ? 1.6 : zoom < 1.5 ? 2.4 : 3.4;
       world.objects.forEach((o, i) => {
         if (o[3] !== li) return;
+        if (!actorOn[o[4]]) return;
         const kind = world.actorKind[o[4]];
-        if (!on.has(kind)) return;
         const [cx, cy] = proj(o[0], o[1]);
         if (!vis(cx, cy, 4)) return;
         ctx.fillStyle = KIND[world.kinds[kind]][0];
@@ -202,8 +201,12 @@
     const t = document.createElement('span'); t.textContent = label; row.appendChild(t);
     const n = document.createElement('em'); n.textContent = count; row.appendChild(n);
     container.appendChild(row);
+    return {row, cb};
   }
-  P.cats.forEach((c, i) => groupRow($('progress'), c.name, `${c.total - c.done} left`, null, S.cats[i], v => { S.cats[i] = v; keep(); draw(); }, c.icon));
+  const catCbs = P.cats.map((c, i) => groupRow($('progress'), c.name, `${c.total - c.done} left`, null, S.cats[i], v => { S.cats[i] = v; keep(); draw(); }, c.icon).cb);
+  function setCats(v) { S.cats = S.cats.map(() => v); catCbs.forEach(cb => { cb.checked = v; }); keep(); draw(); }
+  $('catsall').onclick = () => setCats(true);
+  $('catsnone').onclick = () => setCats(false);
   $('showdone').checked = S.done; $('showdone').onchange = () => { S.done = $('showdone').checked; keep(); draw(); };
   $('places').checked = S.places; $('places').onchange = () => { S.places = $('places').checked; keep(); draw(); };
   function sideState() { document.body.classList.toggle('noside', !S.side); setTimeout(() => map.invalidateSize(), 50); }
@@ -317,7 +320,78 @@
   }
 
   // ---- what add-ons (web/routes.js) can use
-  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false,
+  // ---- "Everything in the world": each kind opens into families (Bokoblins, Shrooms, Claymores...), each family into the exact things
+  let actorOn = [];
+  const off = new Set(Array.isArray(S.off) ? S.off : []);   // names hidden inside a kind that is on
+  const nodes = [];
+  function refreshOn() {
+    const kon = new Set(S.kinds);
+    actorOn = world.actors.map(a => kon.has(a[2]) && !off.has(a[1] || a[0]));
+    S.off = [...off]; keep(); draw();
+  }
+  function sync() {
+    const kon = new Set(S.kinds);
+    nodes.forEach(nd => {
+      const v = kon.has(nd.k) ? nd.names.filter(n => !off.has(n)).length : 0;
+      nd.cb.checked = v > 0; nd.cb.indeterminate = v > 0 && v < nd.names.length;
+    });
+  }
+  function setNames(k, names, all, v) {
+    if (v) {
+      if (!S.kinds.includes(k)) { S.kinds = [...S.kinds, k]; all.forEach(n => off.add(n)); }  // turning a kind on from inside shows only that pick
+      names.forEach(n => off.delete(n));
+    } else names.forEach(n => off.add(n));
+    if (all.every(n => off.has(n))) { S.kinds = S.kinds.filter(x => x !== k); all.forEach(n => off.delete(n)); }
+    refreshOn(); sync();
+  }
+  const family = n => {
+    const s = n.replace(/\s*\(.*?\)/g, '').replace(/\s+x\d+$/, '').trim();
+    if (/^[A-Za-z]+_/.test(s)) return s.split('_').slice(0, 2).join('_');
+    const w = s.split(/\s+/);
+    while (w.length > 1 && /^([IVX]+|\d+)$/.test(w[w.length - 1])) w.pop();  // Flux Construct II -> Construct
+    return w[w.length - 1];
+  };
+  function node(container, depth, label, count, color, k, names, all, kids) {
+    const wrap = document.createElement('div'); wrap.className = 'tnode';
+    const line = document.createElement('div'); line.className = 'tline'; line.style.paddingLeft = (depth * 14) + 'px';
+    const car = document.createElement('button'); car.type = 'button'; car.className = 'car';
+    line.appendChild(car); wrap.appendChild(line);
+    const {cb} = groupRow(line, label, count, color, false, v => setNames(k, names, all, v));
+    nodes.push({cb, k, names});
+    if (kids) {
+      const sub = document.createElement('div'); sub.className = 'sub'; sub.hidden = true; wrap.appendChild(sub);
+      car.textContent = '\u25B8'; car.title = 'Show what is in here'; car.setAttribute('aria-expanded', 'false'); car.setAttribute('aria-label', 'Open ' + label);
+      car.onclick = () => {
+        if (!sub.childElementCount) { kids(sub); sync(); }
+        sub.hidden = !sub.hidden; car.textContent = sub.hidden ? '\u25B8' : '\u25BE'; car.setAttribute('aria-expanded', String(!sub.hidden));
+      };
+    } else { car.disabled = true; car.tabIndex = -1; car.setAttribute('aria-hidden', 'true'); }
+    container.appendChild(wrap);
+  }
+  function worldTree(d) {
+    const per = {};  // kind -> family -> name -> count
+    d.objects.forEach(o => {
+      const a = d.actors[o[4]], n = a[1] || a[0], f = family(n);
+      const K = per[a[2]] = per[a[2]] || {}, F = K[f] = K[f] || {};
+      F[n] = (F[n] || 0) + 1;
+    });
+    Object.keys(KIND).filter(k => per[k]).forEach(k => {
+      const fams = Object.entries(per[k]).map(([f, ns]) => {
+        const list = Object.entries(ns).sort((a, b) => b[1] - a[1]);
+        return {f, list, names: list.map(x => x[0]), n: list.reduce((s, x) => s + x[1], 0)};
+      }).sort((a, b) => b.n - a.n);
+      const all = fams.flatMap(F => F.names), total = fams.reduce((s, F) => s + F.n, 0);
+      node($('world'), 0, KIND[k][1], total.toLocaleString(), KIND[k][0], k, all, all, all.length > 1 && (sub => fams.forEach(F => {
+        if (F.list.length === 1) node(sub, 1, F.list[0][0], F.n.toLocaleString(), null, k, F.names, all, null);
+        else node(sub, 1, `${F.f} (${F.list.length})`, F.n.toLocaleString(), null, k, F.names, all,
+          sub2 => F.list.forEach(([n, c]) => node(sub2, 2, n, c.toLocaleString(), null, k, [n], all, null)));
+      })));
+    });
+    $('kindsnone').onclick = () => { S.kinds = []; off.clear(); refreshOn(); sync(); };
+    refreshOn(); sync();
+  }
+
+  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false, hideProgress: () => setCats(false),
     get world() { return world; }, get layer() { return current; }, setLayer: l => setLayer(l), draw: () => draw(), describe: (t, i) => describe(t, i), nameOf: a => nameOf(a)};
   // ---- start: the drawing layer goes on last, once every helper above exists
   canvas = new Canvas();
@@ -329,10 +403,7 @@
     world.actorKind = d.actors.map(a => d.kinds.indexOf(a[2]));
     placeOrder = d.places.slice().sort((a, b) => RANK[a[5] || 0] - RANK[b[5] || 0]);
     setupScaling(d);
-    const per = {};
-    d.objects.forEach(o => { const k = d.actors[o[4]][2]; per[k] = (per[k] || 0) + 1; });
-    Object.keys(KIND).filter(k => per[k]).forEach(k => groupRow($('world'), KIND[k][1], per[k].toLocaleString(), KIND[k][0], S.kinds.includes(k),
-      v => { S.kinds = v ? [...new Set([...S.kinds, k])] : S.kinds.filter(x => x !== k); keep(); draw(); }));
+    worldTree(d);
     $('foot').textContent = `${d.objects.length.toLocaleString()} things and ${d.places.length} places, read from your game files`
       + (W.saved ? ` · progress from your save (${W.saved})` : '');
     API.onWorld.forEach(f => f(d));

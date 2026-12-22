@@ -209,6 +209,7 @@
     const got = R.goals.map((g, gi) => stops.reduce((s, c) => s + c.y[gi], 0));
     const L_ = legsOf(start, stops, R.loop, T);
     route = {level: myLevel(), layer: M.layer, start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g}))};
+    if (M.hideProgress) M.hideProgress();  // progress icons clutter a route; All brings them back
     out(); M.draw();
   }
   function twoOpt(start, s, loop, T) {
@@ -393,6 +394,7 @@
     const T = traveller(li), L_ = legsOf(start, stops, r.loop, T);
     route = {name: r.name, level: r.level != null ? r.level : null, lost: stops.filter(s => s.lost).length,
       layer: r.layer, start, stops, got, want: r.goals.map((g, gi) => g.qty || got[gi]), dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: r.goals};
+    if (M.hideProgress) M.hideProgress();
     out(); frame(); M.draw();
   }
   function frame() {

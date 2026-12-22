@@ -17,3 +17,6 @@ __pycache__/
 *.zip
 map-cache/
 world-cache/
+
+# release zips (built locally, uploaded to GitHub releases)
+dist/

@@ -66,3 +66,12 @@ button:focus-visible,input:focus-visible,label.row:focus-within{outline:2px soli
 #rcode,#rpaste{width:100%;background:#14181b;border:1px solid var(--line);color:var(--text);border-radius:6px;padding:6px;font:11px/1.35 ui-monospace,Consolas,monospace;resize:vertical}
 a.rb{text-decoration:none;display:inline-block}label.rb{cursor:pointer}.rb.sm{font-size:12px;padding:2px 9px}
 .rsavedhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.rsavedhead h4{margin:0}
+
+/* header buttons + the world tree */
+.hbtns{display:flex;gap:4px;align-items:center}
+.hb{background:#20262a;border:1px solid #2f373c;color:var(--dim);border-radius:5px;font-size:11px;padding:1px 7px;cursor:pointer;text-transform:none;letter-spacing:0}
+.hb:hover{color:inherit;border-color:#46515a}
+.tline{display:flex;align-items:center}.tline>.row{flex:1;min-width:0}
+.car{width:16px;flex:none;background:none;border:0;color:var(--dim);cursor:pointer;font-size:11px;padding:0;line-height:1}
+.car:hover{color:inherit}.car:disabled{visibility:hidden}
+.sub .row{font-size:12px;padding:2px 4px}
