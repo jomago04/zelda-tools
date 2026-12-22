@@ -7,7 +7,7 @@ One app window with a tab per tool. It rebuilds every tab by itself a few second
 
 | Tab | BotW | TotK |
 |---|---|---|
-| **Progress** | shrines, koroks, quests, memories, bosses, compendium, places; **blood moon timer** | shrines, lightroots, koroks, caves, wells, Addison signs, bosses, compendium and more |
+| **Progress** | shrines, koroks, quests, memories, bosses, compendium, places; **blood moon timer**; built-in map | shrines, lightroots, koroks, caves, wells, Addison signs, bosses, compendium and more; built-in map (Sky / Surface / Depths) |
 | **Armor upgrades** | every piece you own, next Great Fairy upgrade, what you're short, set totals, full shopping list | same |
 | **Fuse planner** | | best fuse material for each weapon, fuse plan, arrows |
 | **Cooking** | botwcooking.com with your bag filled in | same |
@@ -46,6 +46,10 @@ To update: replace the `.py` files (or `git pull`) and run `py -3 setup.py` agai
   Opening the shortcut again just reopens the window.
 - Armor page: the green glowing box means something can be upgraded now (click it to show only those).
   Columns, open/closed sets and filters are remembered.
+- Progress page: open a category to get a map of it under its items. Click an item card to find it on the map,
+  click a pin to find its card. TotK maps switch between Sky, Surface and Depths. The map follows the search box
+  and "Hide finished items". It works offline; the map pictures are made from your own game files the first time
+  you look at each part of the map (`map-cache\`).
 
 ## Where things come from
 
@@ -56,9 +60,10 @@ To update: replace the `.py` files (or `git pull`) and run `py -3 setup.py` agai
 | TotK mods | `totk.ini` `[mods]`: the first enabled mod that has a file wins, else the base game |
 | Armor recipes | BotW: each piece's `.brecipe`; TotK: the `EnhancementMaterialInfo` table |
 | Pictures | the game's own item icons, converted once into `icon-cache\` |
+| Map | the game's own map tiles (BotW `UI/MapTex`, TotK `UI/Map`), converted on first use into `map-cache\`; pin positions from each item's place in the game files |
 | Downloaded once | TotK collectible list ([totk-unexplored](https://github.com/lud99/totk-unexplored)), botwcooking.com's item list and font |
 
-Nothing from the games is in this repo; each PC builds its own copies (`icon-cache\`, `catalog-*.json`), and they are git-ignored.
+Nothing from the games is in this repo; each PC builds its own copies (`icon-cache\`, `map-cache\`, `catalog-*.json`), and they are git-ignored.
 
 ## Troubleshooting
 
@@ -77,5 +82,32 @@ Nothing from the games is in this repo; each PC builds its own copies (`icon-cac
 | `fuse.py` | TotK fuse planner (also has the mod-aware TotK file reader) |
 | `export.py`, `botw_inv.py`, `totk_inv.py` | cooking page with your bag |
 | `icons_tex.py` | game icons to PNG |
+| `map_tiles.py`, `web/progress-map.js`, `web/progress-map.css` | the built-in map: tiles from the game files, and the map on the progress page |
+| `progress_icons.py` | pictures on the progress page |
+| `web/leaflet/` | Leaflet, the map library (bundled so the map works offline) |
 | `byml.py`, `murmur.py` | file format helpers |
 | `setup.py`, `make_icons.py`, `icons\` | install, shortcut icon |
+
+## Credits
+
+Zelda Tools stands on other people's work. Thank you:
+
+- **[Leaflet](https://leafletjs.com)** ([GitHub](https://github.com/Leaflet/Leaflet)), the map library behind the built-in map. Bundled in `web/leaflet/` under its BSD 2-Clause license.
+- **[zeldamods objmap](https://objmap.zeldamods.org)** ([BotW](https://github.com/zeldamods/objmap), [TotK](https://github.com/zeldamods/objmap-totk)) for the "open on objmap" links on every item and for showing how the games' world coordinates and maps fit together. No objmap code is used here.
+- **[BOTW Cooking Optimizer](https://botwcooking.com)** by SGrondin ([GitHub](https://github.com/SGrondin/botwr)). The Cooking tab opens their site with your bag filled in, and loads their item list and font. Their code is not copied into this repo.
+- **[totk-unexplored](https://github.com/lud99/totk-unexplored)** by lud99 for the TotK collectible list, downloaded once when you set up.
+- **[Zelda Wiki](https://zeldawiki.wiki)** for the "guide" links.
+- **[texture2ddecoder](https://github.com/K0lb3/texture2ddecoder)** by K0lb3 (MIT) for decoding the games' textures into the item and map pictures.
+- **[Savage Wind](https://github.com/Revivedx/SavageWind)** and the TotK PC recomp, the ports these tools read from.
+- **Nintendo** for Breath of the Wild and Tears of the Kingdom.
+
+## Legal
+
+Zelda Tools is an **unofficial fan tool**. It is not affiliated with, endorsed by, or sponsored by Nintendo.
+The Legend of Zelda, Breath of the Wild, Tears of the Kingdom and everything in them are trademarks and copyrights of Nintendo.
+
+This repo contains **no game files and no game art**. Item pictures, map pictures, names and data are read from
+**your own copy** of the game on your own PC when you use the tools, and saved only on that PC (git-ignored folders).
+
+The code in this repo is released under the **MIT License** (see `LICENSE`). Bundled third-party code keeps its own
+license (Leaflet: BSD 2-Clause, `web/leaflet/LICENSE`).
