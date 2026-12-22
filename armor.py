@@ -444,12 +444,34 @@ def build_page(p, sav):
             pieces.append({'id': pc['id'], 'n': pc['name'], 'pt': pc['part'], 'set': st['name'], 'own': pc['owned'],
                            'st': pc['stars'], 'mx': pc['max'], 'ic': pc.get('icon') or '', 'steps': steps})
     top = max((x['s'] for pc in pieces for x in pc['steps']), default=0)
+    # don't sell: everything still needed to max the armor you own (saved for the Recipes tab too)
+    keep = {}
+    for pc in pieces:
+        if pc['own']:
+            for st_ in pc['steps']:
+                for m, n in st_['i']:
+                    keep[m] = keep.get(m, 0) + n
+    gtag = 'botw' if str(p.get('title', '')).startswith('BotW') else 'totk'
+    try:
+        (HERE / f'keep-{gtag}.json').write_text(json.dumps({m: [mname.get(m, m), n, have.get(m, 0)] for m, n in keep.items()}), encoding='utf-8')
+    except OSError:
+        pass
+    krows = sorted(keep.items(), key=lambda x: (have.get(x[0], 0) <= x[1], mname.get(x[0], x[0])))
+    keepsec = ('<section class="list keep"><h2>Don\'t sell <span class="sr">' + f'{len(keep)} materials still needed to max the armor you own</span></h2>'
+               '<div class="body"><div class="d">Keep at least this many. Anything over is spare and fine to sell or cook. '
+               'Quest items aren\'t listed: the game doesn\'t keep them in one table.</div><div class="kgrid">'
+               + ''.join(f'<div class="kc{" spare" if have.get(m, 0) > n else ""}">{img(m, "ki")}<span class="kn">{e(mname.get(m, m))}</span>'
+                         f'<span class="kq">keep <b>{n}</b>' + (f' &middot; spare {have.get(m, 0) - n}' if have.get(m, 0) > n else f' &middot; have {have.get(m, 0)}') + '</span></div>'
+                         for m, n in krows)
+               + '</div></div></section>') if keep else ''
     data = {'pieces': pieces, 'rupees': p['rupees'],
             'mats': {m: [mname.get(m, m), have.get(m, 0), pics.get(m, '')] for m in mats}}
     tierbtns = ('<span class="d">or stars</span><div class="seg" id="tiers">'
                 + ''.join(f'<button data-n="{n}">{n}&#9733;</button>' for n in range(1, top + 1)) + '</div>') if top else ''
     css = ('section.list .listbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}'
            'section.list .listbar .grow{flex:1}section.list table{table-layout:fixed}'
+           '.kgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;margin-top:8px}.kc{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:0 8px;background:#1b2024;border:1px solid var(--line);border-left:3px solid var(--short);border-radius:7px;padding:5px 8px}'
+           '.kc.spare{border-left-color:var(--good)}.kc .ki{width:26px;height:26px;grid-row:span 2}.kc .kn{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kc .kq{font-size:12px;color:var(--dim)}.kc .kq b{color:var(--text)}'
            'section.list td{vertical-align:middle}section.list tr.desc td{padding:2px 8px 8px;border-bottom:1px solid var(--line)}'
            '.pbar{height:7px;background:#283036;border-radius:4px;overflow:hidden}.pbar b{display:block;height:100%}'
            '.pbar b.sh{background:var(--short)}.pbar b.ok{background:var(--good)}'
@@ -478,7 +500,7 @@ def build_page(p, sav):
            '#pclearwrap{display:none}body.haspick #pclearwrap{display:flex}'
            '.chips2{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.chips2 span{background:#2f3a40;border-radius:10px;padding:2px 10px;font-size:12px;cursor:pointer}'
            '.chips2 span:hover{background:#3a2a22}.setadd.on{background:#2f3a40;color:var(--text)}')
-    shop = (f'<style>{css}</style><section class="list"><h2>Shopping list <span class="sr" id="listsum"></span></h2>'
+    shop = (f'<style>{css}</style>' + keepsec + '<section class="list"><h2>Shopping list <span class="sr" id="listsum"></span></h2>'
             '<div class="body"><div class="listbar"><span class="d">For</span><div class="seg" id="scope">'
             '<button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>'
             + tierbtns +

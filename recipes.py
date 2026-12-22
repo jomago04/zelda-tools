@@ -134,6 +134,12 @@ def build(game, folder):
         return d['fail']
 
     bag = {a: c for a, c in d['bag'].items() if tags_of(a)}
+    # don't sell: what the armor page says you still need (keep-<game>.json); examples spend spare stock first
+    try:
+        keep = {k: v[1] for k, v in json.loads((HERE / f'keep-{game}.json').read_text(encoding='utf-8')).items()}
+    except Exception:  # noqa: BLE001
+        keep = {}
+    need = lambda a: keep.get(a) or keep.get(aliases.get(a, '')) or keep.get(rev.get(a, '')) or 0
     all_dishes = []
     for dish, _, _ in recipes + singles:
         if dish not in all_dishes:
@@ -147,7 +153,7 @@ def build(game, folder):
         if dish in out and out[dish]['can']:
             continue
         # what you have most of first, so the example doesn't spend your rare stuff
-        opts = [sorted((a for a in bag if fits(a, grp)), key=lambda a: -bag[a]) for grp in grps]
+        opts = [sorted((a for a in bag if fits(a, grp)), key=lambda a: -(bag[a] - need(a))) for grp in grps]
         example = None
         if all(opts):
             tries = 0
@@ -188,7 +194,7 @@ def build(game, folder):
     dishes = [{'id': a, 'name': names.get(a, a), 'icon': pics.get(a, ''), 'cooked': a in d['cooked'], **out.get(a, {'can': False})}
               for a in all_dishes]
     return {'game': game, 'dishes': dishes, 'save': str(d['save']),
-            'items': {a: [names.get(a, a), pics.get(a, ''), d['bag'].get(a, 0)] for a in used}}
+            'items': {a: [names.get(a, a), pics.get(a, ''), d['bag'].get(a, 0), need(a)] for a in used}}
 
 
 PAGE = """<!DOCTYPE html>
@@ -207,7 +213,7 @@ header{padding:18px 28px 6px}h1{margin:0;font-size:22px}.sub{color:var(--dim);fo
 .dish.no{opacity:.62}.dh{display:flex;align-items:center;gap:10px}.dh img{width:40px;height:40px}.dh b{flex:1;font-size:14.5px}
 .pill{font-size:11px;border-radius:10px;padding:1px 8px;white-space:nowrap}.pill.new{background:#3a3220;color:var(--gold)}.pill.done{background:#22301f;color:var(--good)}
 .ex{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.ing{display:inline-flex;align-items:center;gap:4px;background:#232a2e;border-radius:12px;padding:1px 8px 1px 2px;font-size:12.5px}
-.ing img{width:20px;height:20px}.ing em{font-style:normal;color:var(--dim);font-size:11px}.plus{color:var(--dim);font-size:12px}
+.ing img{width:20px;height:20px}.ing.keep{background:#3a2622}.ing .kp{color:#e7a07f}.ing em{font-style:normal;color:var(--dim);font-size:11px}.plus{color:var(--dim);font-size:12px}
 .need{font-size:12.5px;color:var(--warn)}.alt{font-size:12px;color:var(--dim)}.alt summary{cursor:pointer}.alt ul{margin:4px 0 0;padding-left:18px}
 .empty{color:var(--dim);margin:20px 28px}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 </style></head><body>
@@ -220,7 +226,7 @@ header{padding:18px 28px 6px}h1{margin:0;font-size:22px}.sub{color:var(--dim);fo
 const D=%(data)s;
 const $=id=>document.getElementById(id),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const it=a=>D.items[a]||[a,'',0];
-const chip=a=>{const [n,ic,c]=it(a);return `<span class="ing">${ic?`<img src="${ic}" alt="">`:''}${esc(n)}<em>x${c}</em></span>`};
+const chip=a=>{const [n,ic,c,k]=it(a);return `<span class="ing${k&&c<=k?' keep':''}"${k?` title="Your armor upgrades still need ${k}${c>k?` (${c-k} spare)`:': don&#39;t cook these'}"`:''}>${ic?`<img src="${ic}" alt="">`:''}${esc(n)}<em>x${c}</em>${k?`<em class="kp">${c>k?'armor &middot; '+(c-k)+' spare':'keep for armor'}</em>`:''}</span>`};
 const can=D.dishes.filter(d=>d.can).length,done=D.dishes.filter(d=>d.cooked).length,fresh=D.dishes.filter(d=>d.can&&!d.cooked).length,N=D.dishes.length;
 $('stats').innerHTML=`<div class="stat"><b>${can}</b><span>dishes you can cook right now</span></div>`
  +`<div class="stat"><b>${done} / ${N}</b><span>different dishes you've ever cooked</span><div class="bar"><i style="width:${Math.min(100,100*done/100)}%%"></i></div><span>${done>=100?'100 reached':(100-done)+' to go for 100'}</span></div>`

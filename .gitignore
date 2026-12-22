@@ -7,6 +7,7 @@ catalog-*.json
 totk-map-data.json
 seen-totk.json
 moon-totk.json
+keep-*.json
 items.ml
 HyliaSerifBeta-Regular.otf
 icons/applied/
