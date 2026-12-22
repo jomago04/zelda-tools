@@ -216,7 +216,7 @@ PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>%(title)s</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root{--bg:#14171a;--card:#1d2226;--line:#2c3338;--text:#e8e6df;--dim:#9aa3a8;--good:#7bc47f;--gold:#d4b45a;--short:#e7a07f}
+:root{--bg:#14171a;--card:#1d2226;--line:#2c3338;--text:#e8e6df;--dim:#9aa3a8;--good:#7bc47f;--gold:#d4b45a;--short:#e7a07f;--accent:#e7a07f;--focus:#6cb2e8}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,sans-serif}
 header{padding:24px 28px 8px}h1{margin:0;font-size:24px}.sub{color:var(--dim);font-size:13px;margin-top:4px}
 .stats{display:flex;gap:10px;flex-wrap:wrap;padding:6px 28px 4px}.stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px}
@@ -230,7 +230,7 @@ input[type=search]{background:var(--card);border:1px solid var(--line);color:var
 .seg button.on{background:#2f3a40;color:var(--text)}.seg button.none{opacity:.45}
 section{margin:14px 28px;background:var(--card);border:1px solid var(--line);border-radius:8px}
 section>h2{margin:0;padding:12px 14px;font-size:16px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
-section>h2 .sr{color:var(--dim);font-weight:normal;font-size:14px;white-space:nowrap;align-self:center}.sh{display:flex;gap:12px;align-items:center;min-width:0}.spics{display:flex;gap:4px;flex:none}.spics img{width:40px;height:40px;border-radius:6px;background:#161a1d}.spics img.dim{opacity:.4}.sn{font-size:16px}.sd{display:block;color:var(--dim);font-weight:normal;font-size:13px;margin-top:3px}.sd b.stars{font-weight:normal;color:var(--gold)}.sd b.stars i{font-style:normal;color:#3a4348}section.set:not(.closed) .sd,section.set:not(.closed) .spics{display:none}body.hide-noup section.noup{display:none}section.closed .body{display:none}
+section>h2 .sr{color:var(--dim);font-weight:normal;font-size:14px;white-space:nowrap;align-self:center}.setrow{display:flex;gap:12px;align-items:center;min-width:0}.spics{display:flex;gap:4px;flex:none}.spics img{width:40px;height:40px;border-radius:6px;background:#161a1d}.spics img.dim{opacity:.4}.sn{font-size:16px;font-weight:700;color:var(--accent)}.sd{display:block;color:var(--dim);font-weight:normal;font-size:13px;margin-top:3px}.sd b.stars{font-weight:normal;color:var(--gold)}.sd b.stars i{font-style:normal;color:#3a4348}section.set:not(.closed) .sd,section.set:not(.closed) .spics{display:none}body.hide-noup section.noup{display:none}section.closed .body{display:none}
 .body{padding:0 14px 12px;overflow-x:auto}.note{color:var(--dim);font-size:13px;margin:0 0 8px}
 table{border-collapse:collapse;width:100%%;font-size:14px}th{text-align:left;color:var(--dim);font-weight:normal;font-size:12px;padding:4px 8px;border-bottom:1px solid var(--line)}
 td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
@@ -254,6 +254,9 @@ tr.tier td{background:#16191b;padding:10px 12px;border-bottom:0}section.hide-tie
 
 body[data-show=owned] tr.missing,body[data-show=ready] tr.notready{display:none}
 body[data-show=owned] section.noowned,body[data-show=ready] section.noready{display:none}
+button:focus-visible,section>h2:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.stat.glow{animation:none}}
+.num,.stat b,.card .cn,.sr{font-variant-numeric:tabular-nums}
 </style></head><body>
 <header><h1>%(title)s</h1><div class="sub">%(sub)s</div></header>
 <div class="stats">%(stats)s</div>
@@ -271,8 +274,13 @@ q.oninput=()=>{const t=q.value.toLowerCase();
  if(typeof render==='function')render()};
 // remember which sections you opened or closed (kept across refreshes)
 const OPEN=JSON.parse(localStorage.getItem('armorOpen')||'{}');const title=h=>(h.querySelector('.sn')||h.firstChild).textContent.trim();
-document.querySelectorAll('section>h2').forEach(h=>{const k=title(h);if(k in OPEN)h.parentElement.classList.toggle('closed',!OPEN[k]);
- h.onclick=()=>{const c=h.parentElement.classList.toggle('closed');OPEN[k]=!c;localStorage.setItem('armorOpen',JSON.stringify(OPEN))}});
+document.querySelectorAll('section>h2').forEach(h=>{const k=title(h),sec=h.parentElement;if(k in OPEN)sec.classList.toggle('closed',!OPEN[k]);
+ h.tabIndex=0;h.setAttribute('role','button');const sync=()=>h.setAttribute('aria-expanded',String(!sec.classList.contains('closed')));sync();
+ const flip=()=>{const c=sec.classList.toggle('closed');OPEN[k]=!c;localStorage.setItem('armorOpen',JSON.stringify(OPEN));sync()};
+ h.onclick=flip;h.onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&e.target===h){e.preventDefault();flip()}}});
+document.querySelectorAll('button').forEach(b=>b.type='button');
+new MutationObserver(ms=>ms.forEach(m=>{const b=m.target;if(b.tagName==='BUTTON')b.setAttribute('aria-pressed',String(b.classList.contains('on')))}))
+ .observe(document.body,{subtree:true,attributes:true,attributeFilter:['class']});
 function seg(id,key,def){const el=document.getElementById(id);const set=v=>{document.body.dataset[key]=v;localStorage.setItem('armor_'+key,v);
  el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))};
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>set(b.dataset.v));set(localStorage.getItem('armor_'+key)||def)}
@@ -414,9 +422,9 @@ def build_page(p, sav):
            '.setgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;margin:14px 28px}'
            '.setgrid>section{margin:0}.setgrid>section:not(.closed){grid-column:1/-1}'
            '.setgrid>section.closed>h2{flex-direction:column;gap:8px;height:100%;box-sizing:border-box}'
-           '.setgrid>section.closed>h2 .sr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
+           '.setgrid>section.closed>h2 .sr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto}'
            '.setgrid>section.picked{box-shadow:inset 0 0 0 1px var(--gold)}.sd .sp{display:block;line-height:1.5}'
-           '.shead{display:flex;align-items:center;gap:6px}.setgrid>section.closed .sh{align-items:flex-start}.setgrid>section.closed .sd{margin-top:0}'
+           '.shead{display:flex;align-items:center;gap:6px}.setgrid>section.closed .setrow{align-items:flex-start}.setgrid>section.closed .sd{margin-top:0}'
            '.setadd,.pcadd{background:#232a2e;border:1px solid var(--line);color:var(--dim);border-radius:10px;padding:1px 9px;font:inherit;font-size:12px;cursor:pointer;margin-left:auto}'
            '.pcadd{margin-left:8px}.setadd.on,.pcadd.on{background:#33301f;border-color:var(--gold);color:var(--gold)}'
            '#pclearwrap{display:none}body.haspick #pclearwrap{display:flex}'
@@ -539,7 +547,7 @@ def build_page(p, sav):
         ids = ','.join(pc['id'] for pc in pcs if pc['max'])
         addset = f'<button class="setadd" data-ids="{e(ids)}">+ shopping list</button>' if ids else ''
         sections.append(f'<section class="{cls}"><h2><span class="shead"><span class="sn">{e(st["name"])}</span>{tags}</span>'
-                        f'<span class="sh"><span class="spics">{pics}</span><span class="sd">{summary}</span></span>'
+                        f'<span class="setrow"><span class="spics">{pics}</span><span class="sd">{summary}</span></span>'
                         f'<span class="sr">{len(own)}/{len(pcs)} pieces &middot; '
                         f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i>{addset}</span></h2>'
                         '<div class="body">' + ('<div class="setcols"><span class="d">Show</span><div class="seg"><button data-c="next">Next upgrade</button>'
