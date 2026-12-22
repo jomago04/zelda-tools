@@ -347,6 +347,8 @@ const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySe
 const COLS=JSON.parse(localStorage.getItem('armorCols')||'{}');
 function fitTiers(s){const v=['next','max'].filter(c=>!s.classList.contains('hide-'+c)).length;  // the totals panel spans the columns showing
  s.querySelectorAll('tr.tier').forEach(r=>{r.cells[0].colSpan=3+v})}
+document.querySelectorAll('.ttabs').forEach(tb=>tb.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;
+ tb.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));tb.closest('.totals').querySelectorAll('.tpane').forEach(p=>p.hidden=p.dataset.t!==b.dataset.t)}));
 document.querySelectorAll('section.set').forEach(s=>{const k=title(s.querySelector('h2')),st=COLS[k]||{};
  s.querySelectorAll('.setcols button').forEach(b=>{const c=b.dataset.c,set=on=>{s.classList.toggle('hide-'+c,!on);b.classList.toggle('on',on)};
   set(st[c]!==false);b.onclick=()=>{const on=s.classList.contains('hide-'+c);set(on);(COLS[k]=COLS[k]||{})[c]=on;
@@ -452,7 +454,7 @@ def build_page(p, sav):
            '.setgrid>section.closed>h2{flex-direction:column;gap:8px;height:100%;box-sizing:border-box}'
            '.setgrid>section.closed>h2 .sr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto}'
            '.setgrid>section.picked{box-shadow:inset 0 0 0 1px var(--gold)}.sd .sp{display:block;line-height:1.5}'
-           '.shead{display:flex;align-items:baseline;gap:6px}.shead .badge{vertical-align:baseline;position:relative;top:-1px}.setgrid>section.readyset{border-color:#4f8a55;box-shadow:0 0 0 1px #4f8a55,0 0 12px rgba(123,196,127,.18)}.setgrid>section.closed .setrow{align-items:flex-start}.setgrid>section.closed .sd{margin-top:0}'
+           '.shead{display:flex;align-items:baseline;gap:6px}.shead .badge{vertical-align:baseline;position:relative;top:-1px}.setgrid>section.ring{border:2px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,conic-gradient(from 0deg,var(--ringc,#b8963d) var(--p),#2c3338 0) border-box}.setgrid>section.ring.readyset{--ringc:#5fae67}.setgrid>section.ring.full{box-shadow:0 0 12px rgba(123,196,127,.22)}.fillpct{font-size:12px;color:var(--dim)}.readyset .fillpct{color:var(--good)}.totals{margin:12px 0 4px;border-top:1px solid var(--line);padding-top:10px}.thead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.thead .ttabs{margin-left:auto}.ttabs button{padding:4px 11px;font-size:13px}.tsum{font-size:13px;color:var(--dim);margin-bottom:8px}.tsum b.lsh{color:var(--short)}.tsum b.lok{color:var(--good)}.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}.mc{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 8px;background:#1b2024;border:1px solid var(--line);border-left:3px solid var(--short);border-radius:7px;padding:5px 8px}.mc.ok{border-left-color:var(--good);opacity:.7}.mc .mn{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc .mq{font-size:12px;color:var(--dim)}.mc .mq b{color:var(--text)}.mc .mb{grid-column:1/-1;height:4px;background:#283036;border-radius:2px;overflow:hidden}.mc .mb b{display:block;height:100%;background:var(--short)}.mc.ok .mb b{background:var(--good)}.tpane[hidden]{display:none}.setgrid>section.closed .setrow{align-items:flex-start}.setgrid>section.closed .sd{margin-top:0}'
            '.setadd,.pcadd{background:#232a2e;border:1px solid var(--line);color:var(--dim);border-radius:10px;padding:1px 9px;font:inherit;font-size:12px;cursor:pointer;margin-left:auto}'
            '.pcadd{margin-left:8px}.setadd.on,.pcadd.on{background:#33301f;border-color:var(--gold);color:var(--gold)}'
            '#pclearwrap{display:none}body.haspick #pclearwrap{display:flex}'
@@ -493,11 +495,6 @@ def build_page(p, sav):
                 if pc['next'].get('fairy'):  # BotW: the nth star needs n Great Fairies freed
                     f = pc['next']['fairy']
                     nxt += f'<span class="d rp">needs {f} Great Fair{"y" if f == 1 else "ies"} freed</span>'
-            rest = defaultdict(int)
-            for s2 in pc['rest']:
-                for a, n in s2['items']:
-                    rest[a] += n
-            to_max = chips(rest.items()) if len(pc['rest']) > 1 else ''
             if not pc['owned']:
                 badge = '<span class="badge no">not found yet</span>'
             cls = ('' if pc['owned'] else 'missing') + ('' if ready else ' notready')
@@ -508,7 +505,7 @@ def build_page(p, sav):
                         f'<div class="d">{e(pc["part"])}{eff}</div></div></div></td>'
                         f'<td>{stars(pc["stars"], pc["max"])}</td>'
                         f'<td class="num">{pc["def"]}<span class="d"> / {pc["def_max"]}</span></td>'
-                        f'<td class="c-next">{nxt}</td><td class="c-max">{to_max or "<span class=d>&mdash;</span>"}</td></tr>')
+                        f'<td class="c-next">{nxt}</td></tr>')
         # set total: what the next upgrade of every piece you own in this set adds up to (and everything to max)
         ups = [pc for pc in own if pc['next']]
         foot = ''
@@ -533,26 +530,33 @@ def build_page(p, sav):
                     t['fairy'] = max(t['fairy'], s2.get('fairy') or 0)
                     for a, n in s2['items']:
                         t['need'][a] += n
-            # set totals: one panel under the pieces, a column each (next upgrade, each star tier, all), materials top down
-            cols = []
-            for star in ['next'] + sorted(tiers) + ['all']:
-                if star == 'next':
-                    need, tp, label = nxt_sum, price, 'Next upgrade'
-                    what = f'the next star of each of the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own'
-                elif star == 'all':
-                    need, tp, label = max_sum, max_price, 'All tiers'
-                    what = f'everything left to max the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own'
-                else:
-                    t = tiers[star]
-                    need, tp, label = t['need'], t['price'], f'To {star} star{"s" if star > 1 else ""} <i>{"&#9733;" * star}</i>'
-                    what = e(', '.join(sorted(set(t['pieces']))))
-                    if t['fairy']:
-                        what += f'<br>needs {t["fairy"]} Great Fair{"y" if t["fairy"] == 1 else "ies"} freed'
-                ok = all(have.get(a, 0) >= n for a, n in need.items())
-                tb = '<span class="badge ready">enough</span>' if ok else ''
-                cols.append(f'<div class="tc{" " + star if star in ("next", "all") else ""}"><div class="th"><span class="n">{label}</span>{tb}'
-                            f'<div class="d">{what}</div></div>{chips(need.items())}{rp(tp)}</div>')
-            foot = f'<tfoot><tr class="tier"><td colspan="5"><div class="tgrid">{"".join(cols)}</div></td></tr></tfoot>'
+            # set totals: one panel with tabs (next upgrade, each star tier, to max); one material grid at a time
+            def mcards(need, tp, note=''):
+                rows_ = sorted(need.items(), key=lambda x: (have.get(x[0], 0) >= x[1], -(x[1] - have.get(x[0], 0)), mname.get(x[0], x[0])))
+                short = sum(1 for a, n in rows_ if have.get(a, 0) < n)
+                cards = []
+                for a, n in rows_:
+                    h = have.get(a, 0)
+                    ok = h >= n
+                    cards.append(f'<div class="mc{" ok" if ok else ""}">{img(a, "mi")}<span class="mn" title="{e(mname.get(a, a))}">{e(mname.get(a, a))}</span>'
+                                 f'<span class="mq"><b>{h}</b>/{n}</span><i class="mb"><b style="width:{100 if ok else round(100 * h / n) if n else 0}%"></b></i></div>')
+                r_ = p['rupees']
+                head = (f'<div class="tsum"><b class="{"lsh" if short else "lok"}">{"all covered" if not short else f"{short} short"}</b>'
+                        f' &middot; {len(rows_) - short} covered' + (f' &middot; {tp} rupees' + ('' if r_ is None or r_ >= tp else ' (not enough)') if tp else '')
+                        + (f' &middot; {note}' if note else '') + '</div>')
+                return head + f'<div class="mgrid">{"".join(cards)}</div>'
+            tabs = [('next', 'Next upgrade', nxt_sum, price, '')]
+            for star in sorted(tiers):
+                t = tiers[star]
+                note = e(', '.join(sorted(set(t['pieces']))))
+                if t['fairy']:
+                    note += f' &middot; needs {t["fairy"]} Great Fair{"y" if t["fairy"] == 1 else "ies"} freed'
+                tabs.append((f's{star}', f'{star}&#9733;', t['need'], t['price'], note))
+            tabs.append(('max', 'To max', max_sum, max_price, ''))
+            btns = ''.join(f'<button type="button" data-t="{k}"{" class=on" if k == "next" else ""}>{label}</button>' for k, label, *_ in tabs)
+            panes_ = ''.join(f'<div class="tpane" data-t="{k}"{"" if k == "next" else " hidden"}>{mcards(need, tp, note)}</div>' for k, label, need, tp, note in tabs)
+            foot = (f'<div class="totals"><div class="thead"><b>Set totals</b><span class="d">for the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own</span>'
+                    f'<div class="seg ttabs" role="tablist">{btns}</div></div>{panes_}</div>')
         total_stars = sum(pc['max'] for pc in pcs) or 1
         done_stars = sum(pc['stars'] for pc in own)
         pct = round(100 * done_stars / total_stars)
@@ -583,15 +587,22 @@ def build_page(p, sav):
         ids = ','.join(pc['id'] for pc in pcs if pc['max'])
         addset = f'<button class="setadd" data-ids="{e(ids)}">+ shopping list</button>' if ids else ''
         terms = ' '.join([st['name']] + [pc['name'] for pc in pcs] + [pc['effect'] for pc in pcs if pc['effect']]).lower()
-        sections.append(f'<section class="{cls}" data-search="{e(terms)}"><h2><span class="shead"><span class="sn">{e(st["name"])}</span>{tags}</span>'
+        ring = ''
+        fill = 0
+        if ups:
+            tot = sum(nxt_sum.values())
+            got = sum(min(have.get(a, 0), n) for a, n in nxt_sum.items())
+            fill = 100 if not tot else round(100 * got / tot)
+            ring = (f' style="--p:{fill}%" data-fill="{fill}" title="You have {fill}% of the materials for this set\'s next upgrades"')
+            cls += ' ring' + (' full' if fill >= 100 else '')
+        sections.append(f'<section class="{cls}" data-search="{e(terms)}"{ring}><h2><span class="shead"><span class="sn">{e(st["name"])}</span>{tags}</span>'
                         f'<span class="setrow"><span class="spics">{pics}</span><span class="sd">{summary}</span></span>'
                         f'<span class="sr">{len(own)}/{len(pcs)} pieces &middot; '
-                        f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i>{addset}</span></h2>'
-                        '<div class="body">' + ('<div class="setcols"><span class="d">Show</span><div class="seg"><button data-c="next">Next upgrade</button>'
-                        '<button data-c="max">To max</button>' + ('<button data-c="tiers">Set totals</button>' if foot else '') + '</div></div>'
-                        if any(pc['max'] for pc in pcs) else '') + '<table class="fixed"><thead><tr><th style="width:24%">Piece</th><th style="width:8%">Stars</th><th class="num" style="width:7%">Defense</th>'
-                        '<th class="c-next">Next upgrade (have/need)</th><th class="c-max">Everything to max</th></tr></thead><tbody>'
-                        + ''.join(rows) + '</tbody>' + foot + '</table></div></section>')
+                        f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i>'
+                        + (f'<span class="fillpct">{fill}% of next</span>' if ups else '') + f'{addset}</span></h2>'
+                        '<div class="body"><table class="fixed"><thead><tr><th style="width:30%">Piece</th><th style="width:10%">Stars</th><th class="num" style="width:9%">Defense</th>'
+                        '<th class="c-next">Next upgrade (have/need)</th></tr></thead><tbody>'
+                        + ''.join(rows) + '</tbody></table>' + foot + '</div></section>')
 
     owned = p['owned']
     ready, ready_solo = together_all(owned)  # upgrades you can do together, not each one on its own
