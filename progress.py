@@ -22,7 +22,9 @@ def make(game, cfg):
         title, url = 'Tears of the Kingdom', 'https://objmap-totk.zeldamods.org/#/map/z7,{x},{z}{layer}'
     sav = t.newest_save(folder)
     extra = t.blood_moon_card(sav) if game == 'botw' else ''  # the blood moon timer card (BotW only)
-    d, n = report.write(out, title, cat, t.check(cat, sav), sav, t.ORDER, url, extra)
+    from progress_icons import progress_icons  # pictures from the game files; the page works without them
+    pics = progress_icons(game, folder, cat)
+    d, n = report.write(out, title, cat, t.check(cat, sav), sav, t.ORDER, url, extra, pics)
     return out, sav, d, n
 
 def make_retrying(game, cfg, tries=3):

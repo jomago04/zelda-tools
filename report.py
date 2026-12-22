@@ -41,6 +41,9 @@ input[type=search]{background:var(--card);border:1px solid var(--line);color:var
 .it.done{border-left-color:var(--done);opacity:.55}.it.done .n::before{content:"\\2713  ";color:var(--done)}
 body.hidedone .it.done,.it.nomatch,.cat.nomatch,body.hidefull .cat.full{display:none}
 .empty{grid-column:1/-1;color:var(--dim);font-size:13px;padding:4px 2px}
+.ch{display:flex;gap:12px;align-items:center}.cmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.art{display:flex;gap:3px;flex:none}.art .ci{width:48px;height:48px}.art .cs4{width:30px;height:30px}
+.it.pic{flex-direction:row;align-items:center;gap:10px}.it.pic img{width:36px;height:36px;flex:none}.it .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
 button:focus-visible,.cat>h2:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .cs,.hero .of,.hero .pct,.ibar{font-variant-numeric:tabular-nums}
 </style></head><body>
@@ -77,8 +80,9 @@ def save_label(p):
     return f'save slot {p.parent.name}' if p.parent.name.replace('slot_', '').isdigit() else p.parent.name
 
 
-def write(out, title, cat, done, save_path, order, map_url=None, extra=''):
+def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=None):
     # links come ready-made on each item: e['map'] (objmap) and e['guide'] (Zelda Wiki); map_url is unused
+    pics = pics or {'cat': {}, 'item': {}}
     cats = cat['categories']
     names = [c for c in order if c in cats] + [c for c in cats if c not in order]
     cards, split = [], []
@@ -98,13 +102,21 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra=''):
             links = ''.join(f'<a target="_blank" href="{e(x[k])}">{label}</a>' for k, label in (('map', 'map'), ('guide', 'guide')) if x.get(k))
             where = f'<span class="w">{e(x["where"])}</span>' if x.get('where') else ''
             search = f'{x["name"]} {x.get("where") or ""}'.lower()
-            its.append(f'<div class="it{" done" if ok else ""}" data-s="{e(search)}"><span class="n">{e(x["name"])}</span>{where}'
-                       + (f'<span class="lk">{links}</span>' if links else '') + '</div>')
+            ic = pics['item'].get(x['flag'])
+            body = (f'<span class="n">{e(x["name"])}</span>{where}' + (f'<span class="lk">{links}</span>' if links else ''))
+            its.append(f'<div class="it{" done" if ok else ""}{" pic" if ic else ""}" data-s="{e(search)}">'
+                       + (f'<img src="{ic}" alt="" loading="lazy"><span class="tx">{body}</span>' if ic else body) + '</div>')
         left = n - d
+        # card pictures: the category's own icon, or a few of the items still to do
+        icon = pics['cat'].get(c)
+        strip = [pics['item'][x['flag']] for x in items if x['flag'] in pics['item'] and not done.get(x['flag'], False)][:4]
+        art = (f'<img class="ci" src="{icon}" alt="" loading="lazy">' if icon else
+               ''.join(f'<img class="cs4" src="{u}" alt="" loading="lazy">' for u in strip))
         cards.append(f'<section class="cat closed{" full" if d == n else ""}" data-k="{e(c)}"><h2>'
+                     f'<span class="ch">{f"<span class=art>{art}</span>" if art else ""}<span class="cmain">'
                      f'<span class="cn">{e(c)}<span class="hits"></span></span>'
                      f'<span class="cs"><span><b>{d}</b> / {n}</span><span>{"all done" if not left else f"{left} left"} &middot; {pct:.0f}%</span></span>'
-                     f'<span class="bar"><i style="width:{pct:.1f}%"></i></span></h2>'
+                     f'<span class="bar"><i style="width:{pct:.1f}%"></i></span></span></span></h2>'
                      f'<div class="ibar"><span>{left} to go, {d} finished</span></div>'
                      f'<div class="items">{"".join(its)}'
                      + ('<div class="empty">Everything here is finished. Turn off "Hide finished items" to see them.</div>' if not left else '')
