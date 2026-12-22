@@ -42,7 +42,7 @@ input[type=search]{background:var(--card);border:1px solid var(--line);color:var
 body.hidedone .it.done,.it.nomatch,.cat.nomatch,body.hidefull .cat.full{display:none}
 .empty{grid-column:1/-1;color:var(--dim);font-size:13px;padding:4px 2px}
 .ch{display:flex;gap:12px;align-items:center}.cmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
-.art{display:flex;gap:3px;flex:none}.art .ci{width:48px;height:48px}.art .cs4{width:30px;height:30px}
+.ci{width:52px;height:52px;flex:none;border-radius:8px;background:#161a1d}
 .it.pic{flex-direction:row;align-items:center;gap:10px}.it.pic img{width:36px;height:36px;flex:none}.it .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
 button:focus-visible,.cat>h2:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .cs,.hero .of,.hero .pct,.ibar{font-variant-numeric:tabular-nums}
@@ -109,12 +109,10 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
         left = n - d
         # card pictures: the category's own icon, or a few of the items still to do
         icon = pics['cat'].get(c)
-        strip = [pics['item'][x['flag']] for x in items if x['flag'] in pics['item'] and not done.get(x['flag'], False)][:4]
-        art = (f'<img class="ci" src="{icon}" alt="" loading="lazy">' if icon else
-               ''.join(f'<img class="cs4" src="{u}" alt="" loading="lazy">' for u in strip))
+        art = f'<img class="ci" src="{icon}" alt="" loading="lazy">' if icon else '<span class="ci"></span>'
         cards.append(f'<section class="cat closed{" full" if d == n else ""}" data-k="{e(c)}"><h2>'
-                     f'<span class="ch">{f"<span class=art>{art}</span>" if art else ""}<span class="cmain">'
                      f'<span class="cn">{e(c)}<span class="hits"></span></span>'
+                     f'<span class="ch">{art}<span class="cmain">'
                      f'<span class="cs"><span><b>{d}</b> / {n}</span><span>{"all done" if not left else f"{left} left"} &middot; {pct:.0f}%</span></span>'
                      f'<span class="bar"><i style="width:{pct:.1f}%"></i></span></span></span></h2>'
                      f'<div class="ibar"><span>{left} to go, {d} finished</span></div>'

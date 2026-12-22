@@ -8,21 +8,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from icons_tex import icons  # noqa: E402
 
-# category -> item names to try, first one with an icon wins
+# category -> the game's own icon for it: an actor ID (Obj_..., PutRupee...) or an English item name; first hit wins
 CATEGORY_ITEMS = {
     'totk': {
-        'Shrines': ['Light of Blessing'], 'Lightroots': ['Brightbloom Seed'], 'Korok seeds': ['Korok Seed'],
-        'Korok friends': ['Korok Seed'], 'Caves': ['Bubbul Gem'], 'Bubbul frogs': ['Bubbul Gem'],
-        'Wells': ['Hylian Rice'], 'Chasms': ['Large Zonaite', 'Zonaite'], 'Schema stones': ['Zonai Charge'],
-        'Yiga schematics': ['Large Zonai Charge'], 'Hinoxes': ['Hinox Toenail'], 'Stone Taluses': ['Diamond', 'Luminous Stone'],
-        'Moldugas': ['Molduga Fin'], 'Froxes': ['Frox Fang'], 'Flux Constructs': ['Zonaite'],
-        'Gleeoks': ['Gleeok Flame Horn', 'Gleeok Horn'], "Dragon's Tears": ["Light Dragon's Scale"],
-        'Hudson signs (Addison)': ['Wood'], "Sage's Wills": ['Star Fragment'], 'Old maps': ['Treasure Chest', 'Rupee'],
-        'Main quests': ['Master Sword'], 'Side quests': ['Rupee'], 'Side adventures': ['Ruby'], 'Shrine quests': ['Light of Blessing'],
+        'Main quests': ['Master Sword'], 'Side adventures': ['PutRupee_Gold'], 'Side quests': ['PutRupee_Purple'],
+        'Shrine quests': ['Obj_DungeonClearSeal'], 'Shrines': ['Obj_DungeonClearSeal'],
+        'Lightroots': ['Obj_CheckPointHonor_00'], 'Korok seeds': ['Obj_KorokNuts'], 'Korok friends': ['Obj_ProofKorok'],
+        'Caves': ['Bubbul Gem'], 'Bubbul frogs': ['Bubbul Gem'], 'Wells': ['Obj_CaveWellHonor_00'],
+        'Chasms': ['Large Zonaite', 'Zonaite'], 'Places discovered': ['Parasail'], 'Hudson signs (Addison)': ['Wood'],
+        'Old maps': ['Obj_TreasureMap_00'], 'Schema stones': ['Obj_AutoBuilderDraft_00'],
+        'Yiga schematics': ['Obj_AutoBuilderDraftAssassin_00'],
+        'Hinoxes': ['Obj_DefeatHonor_01'], 'Stone Taluses': ['Obj_DefeatHonor_00'], 'Moldugas': ['Obj_DefeatHonor_02'],
+        'Froxes': ['Obj_DefeatHonor_03'], 'Flux Constructs': ['Obj_DefeatHonor_04'], 'Gleeoks': ['Obj_DefeatHonor_05'],
+        "Sage's Wills": ['Obj_SageWill'], "Dragon's Tears": ["Light Dragon's Scale"], 'Compendium': ['Obj_Camera'],
     },
     'botw': {
-        'Shrines': ['Spirit Orb'], 'Shrine quests': ['Spirit Orb'], 'Korok seeds': ["Korok Seed"], 'Big enemies': ['Hinox Toenail'],
-        'Main quests': ['Master Sword'], 'Side quests': ['Rupee', 'Ruby'], 'Memories': ['Sheikah Slate'],
+        'Main quests': ['Master Sword'], 'Shrine quests': ['Obj_ProofBook'], 'Side quests': ['Rupee', 'Ruby'],
+        'Shrines': ['Obj_DRStone_Get'], 'Places discovered': ['PlayerStole2'], 'Korok seeds': ['Obj_KorokNuts'],
+        'Memories': ['Obj_Photo_Other'], 'Big enemies': ['Obj_ProofGiantKiller'], 'Compendium': ['Obj_Camera'],
     },
 }
 
@@ -70,7 +73,7 @@ def progress_icons(key, folder, cat):
         want_cat = {}
         for c, items in CATEGORY_ITEMS.get(key, {}).items():
             for n in items:
-                a = rev.get(n.lower())
+                a = n if n in names or n.startswith(('Obj_', 'Player', 'PutRupee')) else rev.get(n.lower())  # actor ID or name
                 if a:
                     want_cat.setdefault(c, []).append(a)
         want_item = {}
