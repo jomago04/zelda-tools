@@ -18,7 +18,22 @@ PAGE = """<!doctype html>
 <link rel="stylesheet" href="%(site)s/style.css">
 <link rel="icon" href="%(site)s/favicon.png" sizes="32x32">
 <style>@font-face{font-family:'Hylia';src:url(data:font/otf;base64,%(font)s) format('opentype');font-display:fallback}
-.loading{display:flex;justify-content:center;align-items:center;height:100vh}</style>
+.loading{display:flex;justify-content:center;align-items:center;height:100vh}
+/* dark mode to match the other Zelda Tools tabs, laid over the site's Bootstrap styling */
+:root{color-scheme:dark;--zt-bg:#14171a;--zt-card:#1d2226;--zt-line:#2c3338;--zt-text:#e8e6df;--zt-dim:#9aa3a8}
+html,body{background:var(--zt-bg)!important;color:var(--zt-text)!important}
+.list-group-item,.card,.modal-content,.dropdown-menu,.popover,.toast,.accordion-item,.accordion-button,.offcanvas{background-color:var(--zt-card)!important;color:var(--zt-text)!important;border-color:var(--zt-line)!important}
+.input-group-text,.bg-white,.bg-light{background-color:var(--zt-card)!important;color:var(--zt-text)!important;border-color:var(--zt-line)!important}
+.form-control,.form-select{background-color:var(--zt-bg)!important;color:var(--zt-text)!important;border-color:var(--zt-line)!important}
+.form-control::placeholder{color:var(--zt-dim)}
+.form-check-input:not(:checked):not(.bg-secondary){background-color:var(--zt-bg);border-color:#4a545a}
+.border,.border-1,.border-top,.border-bottom,.border-start,.border-end,.list-group,.card-header,.card-footer,.modal-header,.modal-footer{border-color:var(--zt-line)!important}
+hr{border-color:var(--zt-line);opacity:1}
+.table{--bs-table-bg:transparent;--bs-table-striped-bg:rgba(255,255,255,.03);--bs-table-hover-bg:rgba(255,255,255,.05);color:var(--zt-text)!important;border-color:var(--zt-line)!important}
+.text-dark,.text-body{color:var(--zt-text)!important}.text-muted,.text-secondary{color:var(--zt-dim)!important}
+.btn-close{filter:invert(1) grayscale(1) brightness(2)}
+.btn-outline-secondary{color:#a9c4c7;border-color:#5b7377}.btn-outline-secondary:hover{background:#2f3a40;color:var(--zt-text)}
+a{color:#8fc0d8}</style>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.0-beta2/dist/js/bootstrap.bundle.min.js"
  integrity="sha384-b5kHyXgcpbZJO/tY9Ul7kGkf1S0CWuKcCD38l8YkeH8z8QjE0GmW1gYU5S9FOnJ0" crossorigin="anonymous"></script>
 <script>
