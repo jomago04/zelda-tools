@@ -41,7 +41,11 @@ To update: replace the `.py` files (or `git pull`) and run `py -3 setup.py` agai
 
 ## Using it
 
-- Pick the game top left, then a tab. **Refresh** rereads the newest save; **Auto** does it a few seconds after each save.
+- Pick the game and tab in the pane's header. **Refresh** rereads the newest save of every game you have open;
+  **Auto** does it a few seconds after each save.
+- **Split view**: the layout buttons top left show 1 to 4 panes (side by side, stacked, a big pane plus two small,
+  or a 2x2 grid). Each pane has its own game and tab, so BotW and TotK can be open at once. Drag the line between
+  two panes to resize them (double-click it to even them out). Layout, sizes and tabs are remembered.
 - The app runs a tiny server on `127.0.0.1:8737` (this PC only) and closes itself 2 minutes after its window is closed.
   Opening the shortcut again just reopens the window.
 - Armor page: the green glowing box means something can be upgraded now (click it to show only those).
