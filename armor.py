@@ -246,8 +246,11 @@ img.mi{width:18px;height:18px;vertical-align:-4px;margin-right:4px}img.li{width:
 .badge.ready{background:#1f3324;color:var(--good)}.badge.maxed{background:#33301f;color:var(--gold)}.badge.no{background:#283036;color:var(--dim)}
 body.hide-next .c-next,body.hide-max .c-max{display:none}tr.missing td{opacity:.55}tr.tot td{border-top:1px solid #3a4348;border-bottom:0;background:#191d20;padding-top:9px}table.fixed{table-layout:fixed}.setbar{display:inline-block;width:70px;height:5px;background:var(--line);border-radius:3px;vertical-align:middle;margin-left:6px;overflow:hidden}
 .setbar b{display:block;height:100%%;background:var(--gold)}
-tr.tier td{background:#16191b;border-bottom:1px solid #22282c;vertical-align:top}tr.tier.all td{background:#191d20}
-tr.tier .n{color:var(--gold)}.tg{display:flex;flex-wrap:wrap;gap:3px 14px}.tg>.m{margin:0}body.hide-tiers tr.tier{display:none}
+tr.tier td{background:#16191b;padding:10px 12px;border-bottom:0}body.hide-tiers tr.tier{display:none}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.tc{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:8px 10px;background:#1b2024;border-radius:6px;min-width:0}
+.tc.all{background:#20262a;box-shadow:inset 0 0 0 1px #3a4348}.tc .th{width:100%%;padding-bottom:6px;margin-bottom:3px;border-bottom:1px solid #2c3438}
+.tc .th .n{color:var(--gold)}.tc .th i{font-style:normal;letter-spacing:1px}.tc>.m{margin:0}
 body[data-scope=next] .s-owned,body[data-scope=next] .s-all,body[data-scope=owned] .s-next,body[data-scope=owned] .s-all,body[data-scope=all] .s-next,body[data-scope=all] .s-owned{display:none}
 body[data-show=owned] tr.missing,body[data-show=ready] tr.notready{display:none}
 body[data-show=owned] section.noowned,body[data-show=ready] section.noready{display:none}
@@ -277,9 +280,9 @@ seg('show','show','owned');seg('scope','scope','next');
 const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySelector('#show button[data-v=ready]').click();
 document.querySelectorAll('#cols button').forEach(b=>{const k='armor_col_'+b.dataset.c,set=on=>{document.body.classList.toggle('hide-'+b.dataset.c,!on);b.classList.toggle('on',on);localStorage.setItem(k,on?'1':'0')};
  set(localStorage.getItem(k)!=='0');b.onclick=()=>{set(document.body.classList.contains('hide-'+b.dataset.c));fitTiers()}});
-// star tier rows span the material columns that are showing, so the table keeps its shape
+// the star tier panel spans every column that is showing, so the table keeps its shape
 function fitTiers(){const v=['next','max'].filter(c=>!document.body.classList.contains('hide-'+c)).length;
- document.querySelectorAll('tr.tier').forEach(r=>{r.cells[0].colSpan=v?3:2;r.cells[1].colSpan=Math.max(v,1)})}
+ document.querySelectorAll('tr.tier').forEach(r=>{r.cells[0].colSpan=3+v})}
 fitTiers();
 </script></body></html>
 """
@@ -390,23 +393,23 @@ def build_page(p, sav):
                     t['fairy'] = max(t['fairy'], s2.get('fairy') or 0)
                     for a, n in s2['items']:
                         t['need'][a] += n
-            tier_rows = []
+            # one panel under the set total, a column per tier, each column's materials listed top down
+            cols = []
             for star in sorted(tiers) + ['all']:
                 if star == 'all':
                     need, tp, label = max_sum, max_price, 'All tiers'
-                    what = f'every upgrade left on the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own, to max'
+                    what = f'everything left to max the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own'
                 else:
                     t = tiers[star]
-                    need, tp, label = t['need'], t['price'], f'To {star} star{"s" if star > 1 else ""} {"&#9733;" * star}'
-                    np_ = len(t['pieces'])
-                    what = f'{np_} piece{"s" if np_ > 1 else ""}: {e(", ".join(sorted(set(t["pieces"]))))}'
+                    need, tp, label = t['need'], t['price'], f'To {star} star{"s" if star > 1 else ""} <i>{"&#9733;" * star}</i>'
+                    what = e(', '.join(sorted(set(t['pieces']))))
                     if t['fairy']:
-                        what += f' &middot; needs {t["fairy"]} Great Fair{"y" if t["fairy"] == 1 else "ies"} freed'
+                        what += f'<br>needs {t["fairy"]} Great Fair{"y" if t["fairy"] == 1 else "ies"} freed'
                 ok = all(have.get(a, 0) >= n for a, n in need.items())
                 tb = '<span class="badge ready">enough</span>' if ok else ''
-                tier_rows.append(f'<tr class="tier{" all" if star == "all" else ""}"><td colspan="3"><span class="n">{label}</span>{tb}'
-                                 f'<div class="d">{what}</div></td><td class="c-tier" colspan="2"><div class="tg">'
-                                 f'{chips(need.items())}</div>{rp(tp)}</td></tr>')
+                cols.append(f'<div class="tc{" all" if star == "all" else ""}"><div class="th"><span class="n">{label}</span>{tb}'
+                            f'<div class="d">{what}</div></div>{chips(need.items())}{rp(tp)}</div>')
+            tier_rows = [f'<tr class="tier"><td colspan="5"><div class="tgrid">{"".join(cols)}</div></td></tr>']
             foot = (f'<tfoot><tr class="tot"><td><span class="n">Set total</span>{badge}'
                     f'<div class="d">next upgrade of the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own</div></td><td></td><td></td>'
                     f'<td class="c-next">{chips(nxt_sum.items())}{rp(price)}</td>'
