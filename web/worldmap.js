@@ -120,29 +120,46 @@
         if (p.i != null) drawn.push([cx, cy, p.t, p.i]);
       });
     }
-    // place names (bigger places first; labels don't overlap)
+    // add-ons (routes) draw here, above the dots and below the names
+    API.hooks.forEach(f => { try { f(ctx, proj, li, zoom, vis, drawn); } catch (e) { console.error(e); } });
+    // place names, like the game's map: regions first, then big, middle and small spots as you zoom in; markers
+    // (shrines, lightroots, caves...) last and only up close. Labels never overlap; bigger places win.
     if (world && S.places) {
       const taken = [];
-      ctx.font = '600 12px system-ui, Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3.5;
-      world.places.forEach(p => {
+      const minZoom = {1: -9, 2: -0.6, 4: 0.4, 8: 1.3, 0: 2.2};
+      const size = {1: 22, 2: 18.5, 4: 16.5, 8: 15, 0: 13};
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
+      try { ctx.fontKerning = 'normal'; ctx.fontStretch = 'condensed'; } catch (e) { /* older browsers */ }
+      placeOrder.forEach(p => {
         if (p[2] !== current) return;
-        const lvl = p[5] == null ? 2 : p[5];
-        if ((zoom < -0.5 && lvl > 1) || (zoom < 0.5 && lvl > 3)) return;
-        if (zoom < 0 && p[5] == null) return;
+        const lvl = p[5] || 0;
+        if (zoom < minZoom[lvl]) return;
         const [cx, cy] = proj(p[0], p[1]);
-        if (!vis(cx, cy, 60)) return;
-        const tw = ctx.measureText(p[3]).width;
-        const box = [cx - tw / 2 - 3, cy - 18, cx + tw / 2 + 3, cy - 3];
+        if (!vis(cx, cy, 80)) return;
+        const px = size[lvl] + (zoom >= 2.5 && lvl ? 1 : 0);
+        ctx.font = `${lvl === 0 ? 600 : 700} ${px}px ${LABEL_FONT}`;
+        const text = lvl === 1 ? p[3].toUpperCase() : p[3];
+        const tw = ctx.measureText(text).width + (lvl === 1 ? text.length * 1.5 : 0);
+        const box = [cx - tw / 2 - 4, cy - px - 2, cx + tw / 2 + 4, cy + 4];
         if (taken.some(b => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) return;
         taken.push(box);
-        ctx.strokeStyle = 'rgba(12,14,16,.85)'; ctx.fillStyle = '#f1ead8';
-        ctx.strokeText(p[3], cx, cy - 6); ctx.fillText(p[3], cx, cy - 6);
+        if (lvl === 1) try { ctx.letterSpacing = '1.5px'; } catch (e) { /* no letter spacing */ }
+        ctx.lineWidth = lvl === 1 ? 4.5 : 3.5;
+        ctx.strokeStyle = 'rgba(20,16,10,.78)';
+        ctx.fillStyle = lvl === 0 ? '#e9e3d2' : lvl === 1 ? '#fff6dc' : '#fbf3dd';
+        ctx.strokeText(text, cx, cy); ctx.fillText(text, cx, cy);
+        if (lvl === 1) try { ctx.letterSpacing = '0px'; } catch (e) { /* no letter spacing */ }
       });
     }
   }
+  // the font for place names: a bold condensed face, close to the in-game map labels (system fonts only)
+  const LABEL_FONT = '"Bahnschrift SemiBold Condensed", "Bahnschrift Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif';
+  let placeOrder = [];
+  const RANK = {1: 0, 2: 1, 4: 2, 8: 3, 0: 4};
 
   // ---- click: what's here?
   map.on('click', ev => {
+    if (API.blockClick) { API.blockClick = false; return; }
     const pt = map.latLngToContainerPoint(ev.latlng);
     let best = null, bd = 13 * 13;
     drawn.forEach(d => { const dx = d[0] - pt.x, dy = d[1] - pt.y, dd = dx * dx + dy * dy; if (dd <= bd) { bd = dd; best = d; } });
@@ -255,6 +272,7 @@
   // ---- links in: #x=..&z=..&l=..&q=..  (or a message from another tab via the app)
   function goto(o) {
     if (o.l && W.layers.includes(o.l) && o.l !== current) setLayer(o.l);
+    if (o.route) API.onRoute.forEach(f => f(o.route));
     if (o.q) { $('find').value = o.q; search(o.q); const f = $('results').querySelector('.res'); if (f && !o.x) f.click(); }
     if (o.x != null && o.z != null) {
       const x = +o.x, z = +o.z;
@@ -267,6 +285,9 @@
   window.addEventListener('hashchange', fromHash);
   window.addEventListener('message', e => { if (e.data && e.data.type === 'zt-goto') goto(e.data); });
 
+  // ---- what add-ons (web/routes.js) can use
+  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false,
+    get world() { return world; }, get layer() { return current; }, setLayer: l => setLayer(l), draw: () => draw(), describe: (t, i) => describe(t, i), nameOf: a => nameOf(a)};
   // ---- start: the drawing layer goes on last, once every helper above exists
   canvas = new Canvas();
   canvas.addTo(map);
@@ -275,12 +296,14 @@
   fetch(W.world).then(r => r.json()).then(d => {
     world = d;
     world.actorKind = d.actors.map(a => d.kinds.indexOf(a[2]));
+    placeOrder = d.places.slice().sort((a, b) => RANK[a[5] || 0] - RANK[b[5] || 0]);
     const per = {};
     d.objects.forEach(o => { const k = d.actors[o[4]][2]; per[k] = (per[k] || 0) + 1; });
     Object.keys(KIND).filter(k => per[k]).forEach(k => groupRow($('world'), KIND[k][1], per[k].toLocaleString(), KIND[k][0], S.kinds.includes(k),
       v => { S.kinds = v ? [...new Set([...S.kinds, k])] : S.kinds.filter(x => x !== k); keep(); draw(); }));
     $('foot').textContent = `${d.objects.length.toLocaleString()} things and ${d.places.length} places, read from your game files`
       + (W.saved ? ` · progress from your save (${W.saved})` : '');
+    API.onWorld.forEach(f => f(d));
     draw(); fromHash();
   }).catch(() => { $('foot').textContent = 'Could not load the world data. Press Refresh in the app.'; });
 })();

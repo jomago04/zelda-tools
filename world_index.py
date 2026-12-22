@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 CACHE = HERE / 'world-cache'
-VERSION = 2
+VERSION = 6
 
 # what we keep, by actor name; anything else is kept only when the game gives it an English name (minus scenery)
 KINDS = [  # (kind, test on the actor name)
@@ -74,6 +74,26 @@ def _totk(folder):
             tops.append((p, 'depths'))
 
     objs, places, seen = [], [], set()
+    # how big a place is (when its name shows as you zoom in): 1 regions, 2 big, 4 middle, 8 small, 0 markers (shrines...)
+    cat = {}
+    try:
+        rs = next(f for f in files if f.startswith('RSDB/Location.Product'))
+        for row in parse(g.file(rs)[0]):
+            cat[row.get('__RowId', '').split('/')[-1].split('.')[0]] = row.get('Category') or ''
+    except Exception:  # noqa: BLE001
+        pass
+
+    def level(key):
+        c = cat.get(key, '')
+        if key.startswith('MapArea_') or c == 'Ground':
+            return 1
+        if c.startswith('SpotBig') or c in ('City', 'Dungeon', 'SkyArchipelago', 'Underground'):
+            return 2
+        if c.startswith('SpotMiddle') or c in ('Tower', 'Stable'):
+            return 4
+        if c.startswith('Spot'):
+            return 8
+        return 0
 
     def walk(path, layer, off, depth=0):
         try:
@@ -92,7 +112,7 @@ def _totk(folder):
                 key = dyn.get('Location')
                 nm = places_text.get(key) if key else None
                 if nm:
-                    places.append([round(x, 1), round(z, 1), layer, nm, key])
+                    places.append([round(x, 1), round(z, 1), 'sky' if cat.get(key) == 'SkyArchipelago' else layer, nm, key, level(key)])
                 continue
             h = a.get('Hash')
             if h in seen:
@@ -115,7 +135,7 @@ def _totk(folder):
 
     # drop tables for every enemy that's placed
     drops = {}
-    for act in sorted({o[0] for o in objs if o[1] == 'enemy'}):
+    for act in sorted({o[0] for o in objs if o[1] in ('enemy', 'ore')}):  # enemies and ore deposits
         try:
             pk = sarc(g.file(f'Pack/Actor/{act}.pack.zs')[0])
         except Exception:  # noqa: BLE001
@@ -157,6 +177,15 @@ def _totk(folder):
                     rolls.append({'n': [lo, hi], 'items': items})
             if rolls:
                 out[kind] = rolls
+        # the horn: not in the drop tables, it's attached to the enemy and always drops when you defeat it
+        hk = next((k for k in res if k.startswith('Ecosystem/HornTypeAndAttachmentMappingTable/')), None)
+        maps = (parse(pk[hk]) or {}).get('HornTypeAndAttachmentMapping', []) if hk and hk in pk else []
+        horn = next((m.get('AttachmentName') for m in maps if m.get('HornType') == 'Default' and m.get('AttachmentName')), None) \
+            or next((m.get('AttachmentName') for m in maps if m.get('AttachmentName')), None)
+        if horn:
+            ha = horn.split('/')[-1].split('.')[0]
+            for kind in ('normal', 'depths'):
+                out.setdefault(kind, []).insert(0, {'n': [1, 1], 'items': [[ha, 100.0]], 'horn': 1})
         if out:
             drops[act] = out
     return objs, places, drops, names
@@ -226,14 +255,27 @@ def _botw(folder):
                 for k, v in sarc(yaz0(boot[key])).items():
                     if 'LocationMarker' in k and k.endswith('.msbt'):
                         text.update(msbt(v))
-    for m in d.get('LocationMarker', []) + d.get('LocationPointer', []):  # markers (shrines, towers...) and area names
+    areas = []  # every area name with the zoom level it shows at (1 regions ... 8 small spots)
+    for name, romfs, aoc in g.roots:
+        bp = romfs / 'Pack' / 'Bootup.pack' if romfs else None
+        if bp and bp.exists():
+            try:
+                bo = sarc(bp.read_bytes())
+                if 'Map/MainField/Location.smubin' in bo:
+                    areas = byml.parse(yaz0(bo['Map/MainField/Location.smubin'])) or []
+                    break
+            except Exception:  # noqa: BLE001
+                pass
+    got = set()
+    for m in list(areas) + d.get('LocationPointer', []) + d.get('LocationMarker', []):  # areas, named spots, markers (shrines...)
         key = m.get('MessageID')
         t = m.get('Translate') or {}
-        if key and text.get(key):
+        if key and text.get(key) and key not in got:
+            got.add(key)
             places.append([round(t.get('X', 0), 1), round(t.get('Z', 0), 1), 'surface', text[key], key, m.get('ShowLevel', 0)])
 
     drops = {}
-    for act in sorted({o[0] for o in objs if o[1] == 'enemy'}):
+    for act in sorted({o[0] for o in objs if o[1] in ('enemy', 'ore')}):  # enemies and ore deposits
         pk = g.actor_pack(act)
         tab = next((v for k, v in pk.items() if k.endswith('.bdrop')), None)
         if not tab:

@@ -306,7 +306,8 @@ function render(){const v=document.body.dataset.scope;if(!v)return;const ps=pool
  h+=rows.map(([m,n])=>{const [nm,,ic]=SHOP.mats[m];return row((ic?`<img src="${ic}" alt="">`:'')+`<span title="${esc(nm)}">${esc(nm)}</span><a href="#" class="where" data-q="${esc(nm)}" title="Show where to find it on the Map">where?</a>`,have(m),n)}).join('');
  if(!rows.length&&!price)h+='<div class="note d">Nothing here: '+(ps.length?'these pieces are already past this.':'no pieces match.')+'</div>';
  document.getElementById('listbody').innerHTML=h;
- document.getElementById('listsum').innerHTML=`<b class="${short?'lsh':'lok'}">${short} short</b> &middot; ${rows.length-short} covered`+(price?` &middot; ${price} rupees`:'')+(PICK.size?` &middot; ${ps.length} picked`:'');
+ document.getElementById('listsum').innerHTML=`<b class="${short?'lsh':'lok'}">${short} short</b> &middot; ${rows.length-short} covered`+(price?` &middot; ${price} rupees`:'')+(PICK.size?` &middot; ${ps.length} picked`:'')
+  +(short?` &middot; <a href="#" class="routeshort" title="Make a route on the Map that gathers what you're short of" data-r="${esc(JSON.stringify(rows.filter(([m,n])=>have(m)<n).map(([m,n])=>[SHOP.mats[m][0],n-have(m)])))}">route for what's short</a>`:'');
  // star buttons with nothing in them for this pick are dimmed
  TB.forEach(b=>{const n=+b.dataset.n;b.classList.toggle('none',!pool('owned').some(x=>x.steps.some(s=>s.s===n)))});
  chips()}
@@ -442,6 +443,7 @@ def build_page(p, sav):
            '.pill.sh{background:#3a2a22;color:var(--short)}.pill.ok{background:#1f3324;color:var(--good)}'
            '#listdesc{margin:0 0 8px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}'
            '.card{background:#1b2024;border:1px solid var(--line);border-left:3px solid var(--short);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}'
+           '#listsum a.routeshort{color:var(--gold);text-decoration:none}#listsum a.routeshort:hover{text-decoration:underline}'
            '.card a.where{margin-left:auto;flex:none;font-size:11px;font-weight:normal;color:var(--gold);text-decoration:none;opacity:.8}.card a.where:hover{opacity:1;text-decoration:underline}'
            '.card .ct{display:flex;align-items:center;gap:8px;font-weight:600;min-width:0}.card .ct span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
            '.card .ct img,.card .ct .rupee{width:30px;height:30px;flex:none}.card .cn{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim)}'
@@ -471,8 +473,8 @@ def build_page(p, sav):
             '<script>const SHOP=' + json.dumps(data).replace('</', '<\\/') + ';'
             f'window.ZTGAME={json.dumps("botw" if str(p.get("title", "")).startswith("BotW") else "totk")};'
             # "where?" on a material: ask the app to search the Map for it (where it grows, and who drops it)
-            "document.addEventListener('click',ev=>{const a=ev.target.closest('a.where');if(!a)return;ev.preventDefault();"
-            "const g={q:a.dataset.q};if(window.parent!==window)window.parent.postMessage({type:'zt-open',game:ZTGAME,tab:'map',goto:g},'*');"
+            "document.addEventListener('click',ev=>{const a=ev.target.closest('a.where,a.routeshort');if(!a)return;ev.preventDefault();"
+            "const g=a.dataset.r?{route:a.dataset.r}:{q:a.dataset.q};if(window.parent!==window)window.parent.postMessage({type:'zt-open',game:ZTGAME,tab:'map',goto:g},'*');"
             "else location.href=ZTGAME+'-map.html#'+new URLSearchParams(g)});"
             '</script>')  # goes last, after the sets
 

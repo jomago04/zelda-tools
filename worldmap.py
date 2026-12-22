@@ -28,7 +28,7 @@ PAGE = """<!DOCTYPE html>
  <div id="map" role="application" aria-label="Map"></div>
 </div>
 <script>window.WM=%(wm)s;</script>
-<script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/zt-tiles.js?v=%(v)s"></script><script src="web/worldmap.js?v=%(v)s"></script>
+<script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/zt-tiles.js?v=%(v)s"></script><script src="web/worldmap.js?v=%(v)s"></script><script src="web/routes.js?v=%(v)s"></script>
 </body></html>"""
 
 
