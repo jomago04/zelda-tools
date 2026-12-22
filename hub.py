@@ -24,6 +24,7 @@ GAMES = {
         ('armor', 'Armor upgrades', 'totk-armor.html', ['armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-totk.html', ['export.py', 'totk', '--no-open']),
         ('recipes', 'Recipes', 'totk-recipes.html', ['recipes.py', 'totk', '--no-open']),
+        ('shops', 'Shops', 'totk-shops.html', ['shops.py', 'totk', '--page']),
     ]},
     'botw': {'title': 'Breath of the Wild', 'saves': ('save', 'game_data.sav'), 'tabs': [
         ('progress', 'Progress', 'botw-progress.html', ['progress.py', 'botw', '--no-open']),
@@ -31,6 +32,7 @@ GAMES = {
         ('armor', 'Armor upgrades', 'botw-armor.html', ['botw_armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-botw.html', ['export.py', 'botw', '--no-open']),
         ('recipes', 'Recipes', 'botw-recipes.html', ['recipes.py', 'botw', '--no-open']),
+        ('shops', 'Shops', 'botw-shops.html', ['shops.py', 'botw', '--page']),
     ]},
 }
 PAGES = {t[2] for g in GAMES.values() for t in g['tabs']}

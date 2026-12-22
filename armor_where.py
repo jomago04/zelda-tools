@@ -19,7 +19,7 @@ def sources(game, chains):
         sh = shops.get(game)
     except Exception:  # noqa: BLE001
         return {}
-    places = [p for p in w['places'] if p[5] in (0, 2, 4, 8) and not str(p[4]).startswith(('MapArea', 'Tower'))]
+    places = [p for p in w['places'] if p[5] in (0, 2, 4, 8) and not str(p[4]).startswith(('MapArea', 'Tower')) and not p[3].endswith(' Shrine')]
 
     def near(x, z, li):
         best, bd = '', 1e18
