@@ -250,7 +250,7 @@ tr.tier td{background:#16191b;padding:10px 12px;border-bottom:0}body.hide-tiers 
 .tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .tc{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:8px 10px;background:#1b2024;border-radius:6px;min-width:0}
 .tc.all{background:#20262a;box-shadow:inset 0 0 0 1px #3a4348}.tc .th{width:100%%;padding-bottom:6px;margin-bottom:3px;border-bottom:1px solid #2c3438}
-.tc .th .n{color:var(--gold)}.tc .th i{font-style:normal;letter-spacing:1px}.tc>.m{margin:0}
+.tc .th .n{color:var(--gold)}.tc.next{box-shadow:inset 0 0 0 1px #2f4a36}.tc .th i{font-style:normal;letter-spacing:1px}.tc>.m{margin:0}
 body[data-scope=next] .s-owned,body[data-scope=next] .s-all,body[data-scope=owned] .s-next,body[data-scope=owned] .s-all,body[data-scope=all] .s-next,body[data-scope=all] .s-owned{display:none}
 body[data-show=owned] tr.missing,body[data-show=ready] tr.notready{display:none}
 body[data-show=owned] section.noowned,body[data-show=ready] section.noready{display:none}
@@ -260,7 +260,7 @@ body[data-show=owned] section.noowned,body[data-show=ready] section.noready{disp
 <div class="tools"><input type="search" id="q" placeholder="Search a set, piece or material">
 <span class="d">Show</span><div class="seg" id="show"><button data-v="owned">My armor</button><button data-v="ready">Ready now</button><button data-v="all">Every set</button></div>
 <span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>
-<span class="d">Columns</span><div class="seg" id="cols"><button data-c="next">Next upgrade</button><button data-c="max">To max</button><button data-c="tiers">Star tiers</button></div></div>
+<span class="d">Columns</span><div class="seg" id="cols"><button data-c="next">Next upgrade</button><button data-c="max">To max</button><button data-c="tiers">Set totals</button></div></div>
 %(sections)s
 <script>
 const q=document.getElementById('q');
@@ -280,7 +280,7 @@ seg('show','show','owned');seg('scope','scope','next');
 const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySelector('#show button[data-v=ready]').click();
 document.querySelectorAll('#cols button').forEach(b=>{const k='armor_col_'+b.dataset.c,set=on=>{document.body.classList.toggle('hide-'+b.dataset.c,!on);b.classList.toggle('on',on);localStorage.setItem(k,on?'1':'0')};
  set(localStorage.getItem(k)!=='0');b.onclick=()=>{set(document.body.classList.contains('hide-'+b.dataset.c));fitTiers()}});
-// the star tier panel spans every column that is showing, so the table keeps its shape
+// the set totals panel spans every column that is showing, so the table keeps its shape
 function fitTiers(){const v=['next','max'].filter(c=>!document.body.classList.contains('hide-'+c)).length;
  document.querySelectorAll('tr.tier').forEach(r=>{r.cells[0].colSpan=3+v})}
 fitTiers();
@@ -380,8 +380,6 @@ def build_page(p, sav):
                     max_price += s2['price']
                     for a, n in s2['items']:
                         max_sum[a] += n
-            all_ok = all(have.get(a, 0) >= n for a, n in nxt_sum.items())
-            badge = '<span class="badge ready">enough for all</span>' if all_ok and len(ups) > 1 else ''
             rp = lambda n: f'<span class="d rp">{n} rupees</span>' if n else ''
             # the same totals split by star tier: everything that takes your pieces to 1 star, to 2 stars, ... then all of it
             tiers = defaultdict(lambda: {'need': defaultdict(int), 'price': 0, 'pieces': [], 'fairy': 0})
@@ -393,10 +391,13 @@ def build_page(p, sav):
                     t['fairy'] = max(t['fairy'], s2.get('fairy') or 0)
                     for a, n in s2['items']:
                         t['need'][a] += n
-            # one panel under the set total, a column per tier, each column's materials listed top down
+            # set totals: one panel under the pieces, a column each (next upgrade, each star tier, all), materials top down
             cols = []
-            for star in sorted(tiers) + ['all']:
-                if star == 'all':
+            for star in ['next'] + sorted(tiers) + ['all']:
+                if star == 'next':
+                    need, tp, label = nxt_sum, price, 'Next upgrade'
+                    what = f'the next star of each of the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own'
+                elif star == 'all':
                     need, tp, label = max_sum, max_price, 'All tiers'
                     what = f'everything left to max the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own'
                 else:
@@ -407,13 +408,9 @@ def build_page(p, sav):
                         what += f'<br>needs {t["fairy"]} Great Fair{"y" if t["fairy"] == 1 else "ies"} freed'
                 ok = all(have.get(a, 0) >= n for a, n in need.items())
                 tb = '<span class="badge ready">enough</span>' if ok else ''
-                cols.append(f'<div class="tc{" all" if star == "all" else ""}"><div class="th"><span class="n">{label}</span>{tb}'
+                cols.append(f'<div class="tc{" " + star if star in ("next", "all") else ""}"><div class="th"><span class="n">{label}</span>{tb}'
                             f'<div class="d">{what}</div></div>{chips(need.items())}{rp(tp)}</div>')
-            tier_rows = [f'<tr class="tier"><td colspan="5"><div class="tgrid">{"".join(cols)}</div></td></tr>']
-            foot = (f'<tfoot><tr class="tot"><td><span class="n">Set total</span>{badge}'
-                    f'<div class="d">next upgrade of the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own</div></td><td></td><td></td>'
-                    f'<td class="c-next">{chips(nxt_sum.items())}{rp(price)}</td>'
-                    f'<td class="c-max">{chips(max_sum.items())}{rp(max_price)}</td></tr>' + ''.join(tier_rows) + '</tfoot>')
+            foot = f'<tfoot><tr class="tier"><td colspan="5"><div class="tgrid">{"".join(cols)}</div></td></tr></tfoot>'
         total_stars = sum(pc['max'] for pc in pcs) or 1
         done_stars = sum(pc['stars'] for pc in own)
         pct = round(100 * done_stars / total_stars)
