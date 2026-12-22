@@ -227,7 +227,7 @@ header{padding:24px 28px 8px}h1{margin:0;font-size:24px}.sub{color:var(--dim);fo
 .tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 28px;position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)}
 input[type=search]{background:var(--card);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:6px;width:280px}
 .seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}.seg button{background:var(--card);color:var(--dim);border:0;padding:6px 12px;cursor:pointer;font:inherit;font-size:14px}
-.seg button.on{background:#2f3a40;color:var(--text)}
+.seg button.on{background:#2f3a40;color:var(--text)}.seg button.none{opacity:.45}
 section{margin:14px 28px;background:var(--card);border:1px solid var(--line);border-radius:8px}
 section>h2{margin:0;padding:12px 14px;font-size:16px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
 section>h2 .sr{color:var(--dim);font-weight:normal;font-size:14px;white-space:nowrap;align-self:center}.sh{display:flex;gap:12px;align-items:center;min-width:0}.spics{display:flex;gap:4px;flex:none}.spics img{width:40px;height:40px;border-radius:6px;background:#161a1d}.spics img.dim{opacity:.4}.sn{font-size:16px}.sd{display:block;color:var(--dim);font-weight:normal;font-size:13px;margin-top:3px}.sd b.stars{font-weight:normal;color:var(--gold)}.sd b.stars i{font-style:normal;color:#3a4348}section.set:not(.closed) .sd,section.set:not(.closed) .spics{display:none}body.hide-noup section.noup{display:none}section.closed .body{display:none}
@@ -251,7 +251,7 @@ tr.tier td{background:#16191b;padding:10px 12px;border-bottom:0}section.hide-tie
 .tc{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:8px 10px;background:#1b2024;border-radius:6px;min-width:0}
 .tc.all{background:#20262a;box-shadow:inset 0 0 0 1px #3a4348}.tc .th{width:100%%;padding-bottom:6px;margin-bottom:3px;border-bottom:1px solid #2c3438}
 .tc .th .n{color:var(--gold)}.tc.next{box-shadow:inset 0 0 0 1px #2f4a36}.tc .th i{font-style:normal;letter-spacing:1px}.tc>.m{margin:0}
-body[data-scope=next] .s-owned,body[data-scope=next] .s-all,body[data-scope=owned] .s-next,body[data-scope=owned] .s-all,body[data-scope=all] .s-next,body[data-scope=all] .s-owned{display:none}
+
 body[data-show=owned] tr.missing,body[data-show=ready] tr.notready{display:none}
 body[data-show=owned] section.noowned,body[data-show=ready] section.noready{display:none}
 </style></head><body>
@@ -260,7 +260,7 @@ body[data-show=owned] section.noowned,body[data-show=ready] section.noready{disp
 <div class="tools"><input type="search" id="q" placeholder="Search a set, piece or material">
 <span class="d">Show</span><div class="seg" id="show"><button data-v="owned">My armor</button><button data-v="ready">Ready now</button><button data-v="all">Every set</button></div>
 <div class="seg" id="noup"><button>Hide sets with nothing to upgrade</button></div>
-<span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div></div>
+<span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>%(tierbtns)s</div>
 %(sections)s
 <script>
 const q=document.getElementById('q');
@@ -276,7 +276,21 @@ document.querySelectorAll('section>h2').forEach(h=>{const k=title(h);if(k in OPE
 function seg(id,key,def){const el=document.getElementById(id);const set=v=>{document.body.dataset[key]=v;localStorage.setItem('armor_'+key,v);
  el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))};
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>set(b.dataset.v));set(localStorage.getItem('armor_'+key)||def)}
-seg('show','show','owned');seg('scope','scope','next');
+seg('show','show','owned');
+// shopping list scope: Next / Max mine / Max all, or an unbroken run of star tiers (r13 = 1 through 3 stars)
+const SB=[...document.querySelectorAll('#scope button')],TB=[...document.querySelectorAll('#tiers button')];
+function setScope(v){if(!document.querySelector('.sc.s-'+v))v='next';document.body.dataset.scope=v;localStorage.setItem('armor_scope',v);
+ SB.forEach(b=>b.classList.toggle('on',b.dataset.v===v));const r=v[0]==='r'?[+v[1],+v[2]]:null;
+ TB.forEach(b=>{const n=+b.dataset.n;b.classList.toggle('on',!!r&&n>=r[0]&&n<=r[1])})}
+SB.forEach(b=>b.onclick=()=>setScope(b.dataset.v));
+TB.forEach(b=>b.onclick=()=>{const n=+b.dataset.n,v=document.body.dataset.scope;let a=n,z=n;
+ if(v[0]==='r'){a=+v[1];z=+v[2];
+  if(n<a)a=n;else if(n>z)z=n;          // outside the run: grow it to reach n (fills any gap)
+  else if(a===z){setScope('next');return}
+  else if(n===a)a++;else if(n===z)z--; // an end: drop it
+  else z=n}                            // inside: cut back to n
+ setScope('r'+a+z)});
+setScope(localStorage.getItem('armor_scope')||'next');
 {const b=document.querySelector('#noup button'),set=on=>{document.body.classList.toggle('hide-noup',on);b.classList.toggle('on',on);localStorage.setItem('armor_hideNoup',on?'1':'0')};
  set(localStorage.getItem('armor_hideNoup')==='1');b.onclick=()=>set(!document.body.classList.contains('hide-noup'))}
 const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySelector('#show button[data-v=ready]').click();
@@ -320,8 +334,26 @@ def build_page(p, sav):
     # shopping list, one tbody per scope
     labels = {'next': 'the next upgrade of every piece you own', 'owned': 'maxing every piece you own',
               'all': 'maxing every upgradable piece in the game (yours plus the ones you haven\'t found)'}
+    scopes = dict(p['totals'])
+    # star tiers: the upgrades that take the pieces you own to each star; any unbroken run of tiers (1-2, 2-4, ...)
+    by_star = defaultdict(list)
+    for pc in p['owned']:
+        for i, st_ in enumerate(pc['rest']):
+            by_star[pc['stars'] + 1 + i].append(st_)
+    top = max(by_star, default=0)
+    for a in range(1, top + 1):
+        for b in range(a, top + 1):
+            need, price = defaultdict(int), 0
+            for star in range(a, b + 1):
+                for st_ in by_star[star]:
+                    price += st_['price']
+                    for m, n in st_['items']:
+                        need[m] += n
+            scopes[f'r{a}{b}'] = (need, price)
+            labels[f'r{a}{b}'] = (f'the {a}&#9733; upgrade of every piece you own' if a == b else
+                                  f'the {a}&#9733; through {b}&#9733; upgrades of every piece you own')
     bodies, counts = [], {}
-    for k, (need, price) in p['totals'].items():
+    for k, (need, price) in scopes.items():
         rows = sorted(need.items(), key=lambda x: (-(max(0, x[1] - have.get(x[0], 0))), mname.get(x[0], x[0])))
         counts[k] = sum(1 for a, n in rows if have.get(a, 0) < n)
         tr = ''.join(f'<tr><td class="n">{img(a, "li")}{e(mname.get(a, a))}</td><td class="num">{have.get(a, 0)}</td><td class="num">{n}</td>'
@@ -331,9 +363,12 @@ def build_page(p, sav):
         money = (f'<tr><td class="n">Rupees</td><td class="num">{r if r is not None else "?"}</td><td class="num">{price}</td>'
                  f'<td class="num {"ok" if r is not None and r >= price else "sh"}">'
                  f'{"done" if r is not None and r >= price else "need " + str(price - (r or 0)) + " more"}</td></tr>') if price else ''
-        bodies.append(f'<tbody class="s-{k}"><tr><td colspan="4" class="d">Everything needed for {labels[k]}.</td></tr>{tr}{money}</tbody>')
-    shop = (f'<section class="list"><h2>Shopping list <span class="s-next">{counts["next"]} short</span>'
-                    f'<span class="s-owned">{counts["owned"]} short</span><span class="s-all">{counts["all"]} short</span></h2>'
+        if not tr and not money:
+            tr = '<tr><td colspan="4" class="d">Nothing here: every piece you own is already past this.</td></tr>'
+        bodies.append(f'<tbody class="sc s-{k}"><tr><td colspan="4" class="d">Everything needed for {labels[k]}.</td></tr>{tr}{money}</tbody>')
+    show_rules = ''.join(f'body[data-scope={k}] .sc.s-{k}{{display:revert}}' for k in scopes)
+    shop = (f'<style>.sc{{display:none}}{show_rules}</style><section class="list"><h2>Shopping list '
+            + ''.join(f'<span class="sc s-{k}">{counts[k]} short</span>' for k in scopes) + '</h2>'
                     '<div class="body"><table><thead><tr><th>Material</th><th class="num">Have</th><th class="num">Need</th>'
                     '<th class="num">Status</th></tr></thead>' + ''.join(bodies) + '</table></div></section>')  # goes last, after the sets
 
@@ -465,7 +500,10 @@ def build_page(p, sav):
     note = p.get('note', 'Each star also needs its Great Fairy freed (one fairy per star).')
     sub = (f'Mods: {e(mods)} &middot; {e(src)} &middot; {e(Path(sav).parent.name)} saved {when}. '
            f'{note} "Ready" checks each piece on its own, so two ready pieces can need the same materials.')
-    return PAGE % {'title': p.get('title', 'TotK armor upgrades'), 'sub': sub, 'stats': stats,
+    tierbtns = ('<span class="d">or stars</span><div class="seg" id="tiers">'
+                + ''.join(f'<button data-n="{n}"' + ('' if by_star[n] else ' class="none" title="every piece you own is already past this"')
+                          + f'>{n}&#9733;</button>' for n in range(1, top + 1)) + '</div>') if top else ''
+    return PAGE % {'title': p.get('title', 'TotK armor upgrades'), 'sub': sub, 'stats': stats, 'tierbtns': tierbtns,
                    'sections': '\n'.join(sections + [shop])}
 
 
