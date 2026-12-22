@@ -124,17 +124,29 @@ label.auto{color:var(--dim);font-size:13px;display:flex;align-items:center;gap:5
 main{flex:1;min-height:0;display:flex;padding:0}
 .box{display:flex;flex:1 1 0;min-width:0;min-height:0}.box.row{flex-direction:row}.box.col{flex-direction:column}
 .pane{display:flex;flex-direction:column;flex:1 1 0;min-width:180px;min-height:120px;background:var(--bg)}
-.phead{display:flex;align-items:center;gap:10px;padding:4px 8px;background:#171b1e;border-bottom:1px solid var(--line);flex-wrap:wrap;min-height:34px}
-.phead .tabs{display:flex;gap:2px;flex-wrap:wrap}.phead .tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);
- padding:4px 9px;cursor:pointer;font:inherit;font-size:13px}.phead .tabs button:hover{color:var(--text)}
-.phead .tabs button.on{color:var(--text);border-bottom-color:var(--gold)}.phead .tabs button.err{color:var(--warn)}
+.phead{display:flex;align-items:flex-end;padding:3px 4px 0;background:#171b1e;border-bottom:1px solid var(--line);min-height:34px}
+.tabs{display:flex;align-items:stretch;gap:1px;flex-wrap:wrap;min-width:0}
+.tab{display:flex;align-items:center;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;cursor:grab;user-select:none}
+.tab:hover{background:#1d2327}.tab.on{background:var(--bg);border-bottom-color:var(--gold)}
+.tab .tl{background:none;border:0;color:var(--dim);padding:5px 2px 5px 10px;cursor:inherit;font:inherit;font-size:13px;white-space:nowrap}
+.tab:hover .tl,.tab.on .tl{color:var(--text)}.tab.err .tl{color:var(--warn)}
+.tab .tl .g{font-size:10.5px;font-weight:700;letter-spacing:.04em;color:#7d878c;margin-right:5px}
+.tab .tx{background:none;border:0;color:var(--dim);width:20px;height:20px;margin:0 4px 0 2px;border-radius:4px;cursor:pointer;opacity:0;font-size:15px;line-height:1;padding:0}
+.tab:hover .tx,.tab.on .tx,.tab .tx:focus-visible{opacity:.7}.tab .tx:hover{opacity:1;background:#2f3a40;color:var(--text)}
+.tadd{background:none;border:0;color:var(--dim);font-size:18px;line-height:1;width:28px;margin-bottom:2px;cursor:pointer;border-radius:6px}.tadd:hover{color:var(--text);background:#232a2e}
+.ghost{position:fixed;z-index:50;pointer-events:none;background:#2f3a40;border:1px solid var(--gold);color:var(--text);padding:3px 10px;border-radius:6px;font-size:13px;box-shadow:0 4px 14px #0008}
+.dockhint{position:fixed;z-index:40;pointer-events:none;background:rgba(212,180,90,.14);border:2px solid var(--gold);border-radius:6px;display:none}
+.menu{position:fixed;z-index:60;background:#1d2226;border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 8px 24px #000a;min-width:190px;max-height:70vh;overflow:auto}
+.menu h4{margin:6px 6px 3px;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.menu button{display:flex;width:100%;justify-content:space-between;gap:12px;background:none;border:0;color:var(--text);padding:5px 8px;border-radius:5px;cursor:pointer;font:inherit;font-size:13px;text-align:left}
+.menu button:hover,.menu button:focus-visible{background:#2a3237}.menu button em{font-style:normal;color:var(--dim);font-size:11px}
+body.dragging iframe,body.resizing iframe{pointer-events:none}body.dragging,body.resizing{user-select:none}body.dragging,body.dragging .tab{cursor:grabbing}
+*{scrollbar-width:thin;scrollbar-color:#3d474d transparent}
 .pbody{flex:1;position:relative;min-height:0}.pbody iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
 .pbody .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:14px;text-align:center;padding:20px}
 .split{flex:none;background:var(--line);position:relative;z-index:2}.split:hover,.split.drag{background:var(--gold)}
 .box.row>.split{width:5px;cursor:col-resize}.box.col>.split{height:5px;cursor:row-resize}
 .split::before{content:'';position:absolute}.box.row>.split::before{inset:0 -4px}.box.col>.split::before{inset:-4px 0}
-body.dragging iframe{pointer-events:none}body.dragging{user-select:none}
-body.single .phead .who{display:none}
 button:focus-visible,label:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 </style></head><body>
 <div class="bar"><span class="brand">Zelda Tools</span>
@@ -148,9 +160,10 @@ button:focus-visible,label:focus-within{outline:2px solid var(--focus);outline-o
 const GAMES=%(games)s;
 const $=id=>document.getElementById(id);
 const SHORT=g=>g==='totk'?'TotK':g==='botw'?'BotW':g.toUpperCase();
-// layouts: a tree of splits; numbers are panes
+const gameList=Object.keys(GAMES),multi=gameList.length>1;
+// quick arrangements (the buttons in the top bar); numbers are panes
 const LAYOUTS={
- '1':{name:'One',tree:0,grid:'"a"',cells:1},
+ '1':{name:'One',tree:0,grid:'"a"'},
  '2c':{name:'Side by side',tree:{d:'row',k:[0,1]},grid:'"a b"'},
  '2r':{name:'Stacked',tree:{d:'col',k:[0,1]},grid:'"a" "b"'},
  '3l':{name:'Big left',tree:{d:'row',k:[0,{d:'col',k:[1,2]}]},grid:'"a b" "a c"'},
@@ -159,78 +172,187 @@ const LAYOUTS={
  '4':{name:'Four',tree:{d:'col',k:[{d:'row',k:[0,1]},{d:'row',k:[2,3]}]},grid:'"a b" "c d"'},
 };
 const count=t=>typeof t==='number'?1:t.k.reduce((n,c)=>n+count(c),0);
-// saved state: layout, what each pane shows, split sizes
-const firstGame=GAMES[localStorage.getItem('hubGame')]?localStorage.getItem('hubGame'):Object.keys(GAMES)[0];
-let S=JSON.parse(localStorage.getItem('hubLayout')||'null')||{mode:'1',panes:[],sizes:{}};
-const gameList=Object.keys(GAMES);
-function paneDefault(i){const g=gameList[i%gameList.length]||firstGame;const tabs=GAMES[g].tabs.map(t=>t[0]);
- return {g:i===0?firstGame:g,t:i===0?(localStorage.getItem('hubTab_'+firstGame)||tabs[0]):tabs[Math.floor(i/gameList.length)%tabs.length]}}
-for(let i=0;i<4;i++){if(!S.panes[i]||!GAMES[S.panes[i].g])S.panes[i]=paneDefault(i);
- if(!GAMES[S.panes[i].g].tabs.some(x=>x[0]===S.panes[i].t))S.panes[i].t=GAMES[S.panes[i].g].tabs[0][0]}
-if(!LAYOUTS[S.mode])S.mode='1';
-const save=()=>localStorage.setItem('hubLayout',JSON.stringify(S));
+const el=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+const uid=()=>Math.random().toString(36).slice(2,10);
+const valid=x=>x&&GAMES[x.g]&&GAMES[x.g].tabs.some(t=>t[0]===x.t);
+const tab=(g,t)=>({g,t,id:uid()});
+const leaf=(tabs,a=0)=>({tabs,a});
+const label=x=>GAMES[x.g].tabs.find(t=>t[0]===x.t)[1];
+const page=(g,t)=>GAMES[g].tabs.find(x=>x[0]===t)[2];
+const firstGame=GAMES[localStorage.getItem('hubGame')]?localStorage.getItem('hubGame'):gameList[0];
+const allOf=g=>GAMES[g].tabs.map(t=>tab(g,t[0]));
+
+// ---- the layout: a tree of splits {d:'row'|'col', k:[...], s:[sizes]} whose leaves are panes {tabs:[{g,t,id}], a:active}
+function leaves(n,out=[]){if(n.tabs)out.push(n);else n.k.forEach(c=>leaves(c,out));return out}
+function tidy(n){
+ if(n.tabs){const cur=n.tabs[n.a|0],seenT=new Set();n.tabs=n.tabs.filter(x=>valid(x)&&!seenT.has(x.g+'|'+x.t)&&seenT.add(x.g+'|'+x.t));if(cur&&n.tabs.includes(cur))n.a=n.tabs.indexOf(cur);n.tabs.forEach(x=>{if(!x.id)x.id=uid()});if(!n.tabs.length)return null;n.a=Math.min(Math.max(0,n.a|0),n.tabs.length-1);return n}
+ const k=[],s=[];n.k.forEach((c,i)=>{const t=tidy(c);if(t){k.push(t);s.push(n.s&&n.s[i]>0?n.s[i]:1)}});
+ if(!k.length)return null;if(k.length===1)return k[0];
+ // a split inside a split of the same direction folds into it
+ const K=[],S2=[];k.forEach((c,i)=>{if(!c.tabs&&c.d===n.d){const sum=c.s.reduce((a,b)=>a+b,0);c.k.forEach((cc,j)=>{K.push(cc);S2.push(s[i]*c.s[j]/sum)})}else{K.push(c);S2.push(s[i])}});
+ const tot=S2.reduce((a,b)=>a+b,0);return {d:n.d,k:K,s:S2.map(v=>v/tot)}}
+function fromOld(){  // the earlier fixed layouts: each pane showed one game with all its tabs
+ const o=JSON.parse(localStorage.getItem('hubLayout')||'null');
+ if(!o||!LAYOUTS[o.mode]||!Array.isArray(o.panes))return null;
+ const conv=(t,path)=>{if(typeof t==='number'){const p=o.panes[t];if(!p||!GAMES[p.g])return null;const ts=allOf(p.g);return leaf(ts,Math.max(0,ts.findIndex(x=>x.t===p.t)))}
+  const r=(o.sizes||{})[path];return {d:t.d,k:t.k.map((c,i)=>conv(c,path+i)),s:t.k.length===2&&r?[r,1-r]:t.k.map(()=>1)}};
+ return {root:conv(LAYOUTS[o.mode].tree,'r'),mode:o.mode}}
+let D=JSON.parse(localStorage.getItem('hubDock')||'null')||fromOld()||{root:leaf(allOf(firstGame),0),mode:'1'};
+D.root=tidy(D.root)||leaf(allOf(firstGame));
+const save=()=>localStorage.setItem('hubDock',JSON.stringify(D,(k,v)=>k==='_el'?undefined:v));
+function parentOf(n,p=D.root){if(p.tabs)return null;for(const c of p.k){if(c===n)return p;const r=parentOf(n,c);if(r)return r}return null}
+
 let st={},seen={},started=null;
 const auto=$('auto');auto.checked=localStorage.getItem('hubAuto')!=='0';auto.onchange=()=>localStorage.setItem('hubAuto',auto.checked?'1':'0');
-const page=(g,t)=>GAMES[g].tabs.find(x=>x[0]===t)[2];
-const panes=[];  // {el, iframe, idx}
-function openGames(){const n=count(LAYOUTS[S.mode].tree);return [...new Set(S.panes.slice(0,n).map(p=>p.g))]}
-
-function buildPane(i){
- const p=S.panes[i],el=document.createElement('section');el.className='pane';el.setAttribute('aria-label','Pane '+(i+1));
- const head=document.createElement('div');head.className='phead';
- const who=document.createElement('div');who.className='seg who';
- gameList.forEach(g=>{const b=document.createElement('button');b.type='button';b.textContent=SHORT(g);b.title=GAMES[g].title;
-  b.className=g===p.g?'on':'';b.setAttribute('aria-pressed',String(g===p.g));
-  b.onclick=()=>{if(p.g===g)return;p.g=g;const tabs=GAMES[g].tabs.map(x=>x[0]);if(!tabs.includes(p.t))p.t=localStorage.getItem('hubTab_'+g)||tabs[0];
-   if(!tabs.includes(p.t))p.t=tabs[0];save();layout()};who.appendChild(b)});
- // single pane: the game switch sits in the pane header like before
- const tabs=document.createElement('div');tabs.className='tabs';
- GAMES[p.g].tabs.forEach(([k,label])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.t=k;
-  b.className=k===p.t?'on':'';if(st[p.g]&&st[p.g].errors[k])b.classList.add('err');
-  b.onclick=()=>{p.t=k;localStorage.setItem('hubTab_'+p.g,k);if(i===0)localStorage.setItem('hubGame',p.g);save();loadPane(i);head.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.t===k))};
-  tabs.appendChild(b)});
- head.append(who,tabs);
- const body=document.createElement('div');body.className='pbody';
- const empty=document.createElement('div');empty.className='empty';body.appendChild(empty);
- el.append(head,body);
- panes[i]={el,body,empty,iframe:null};
- return el}
-
-function loadPane(i){const p=S.panes[i],P=panes[i];if(!P)return;const s=st[p.g];
- if(!s||!s.built_at){P.empty.style.display='flex';P.empty.textContent=s&&s.building?'Building '+GAMES[p.g].title+' from your save...':'No pages yet for '+GAMES[p.g].title+'. Press Refresh.';
-  if(P.iframe){P.iframe.remove();P.iframe=null}return}
- P.empty.style.display='none';
- const url='/p/'+page(p.g,p.t)+'?v='+s.built_at;
- if(!P.iframe){P.iframe=document.createElement('iframe');P.iframe.title=GAMES[p.g].title+' '+p.t;P.body.appendChild(P.iframe)}
- if(P.iframe.dataset.url!==url){keep(P.iframe,P.iframe.dataset.url&&P.iframe.dataset.url.split('?')[0]===url.split('?')[0]);P.iframe.dataset.url=url;P.iframe.src=url}}
+const openGames=()=>[...new Set(leaves(D.root).flatMap(l=>l.tabs.map(x=>x.g)))];
+const frames=new Map();  // tab id -> its iframe (kept while the tab is open, so switching tabs keeps its place)
+const SKIN='*{scrollbar-width:thin;scrollbar-color:#3d474d transparent}';
+function skin(f){try{const d=f.contentDocument;if(d&&d.head&&!d.getElementById('zt-skin')){const s=d.createElement('style');s.id='zt-skin';s.textContent=SKIN;d.head.appendChild(s)}}catch(e){}}
 function keep(f,same){if(!same)return;try{const y=f.contentWindow.scrollY;f.addEventListener('load',()=>{try{f.contentWindow.scrollTo(0,y)}catch(e){}},{once:true})}catch(e){}}
 
-function buildTree(t,path){
- if(typeof t==='number')return buildPane(t);
- const box=document.createElement('div');box.className='box '+t.d;
- const ratio=S.sizes[path]||(1/t.k.length);
- t.k.forEach((c,n)=>{const el=buildTree(c,path+n);
-  if(t.k.length===2)el.style.flex=(n===0?ratio:1-ratio)+' 1 0';
-  if(n>0){const sp=document.createElement('div');sp.className='split';sp.setAttribute('role','separator');sp.tabIndex=0;
-   sp.setAttribute('aria-orientation',t.d==='row'?'vertical':'horizontal');drag(sp,box,t.d,path);box.appendChild(sp)}
-  box.appendChild(el)});
- return box}
-function drag(sp,box,d,path){
- const apply=r=>{r=Math.min(.85,Math.max(.15,r));S.sizes[path]=r;const [a,,b]=box.children;a.style.flex=r+' 1 0';b.style.flex=(1-r)+' 1 0'};
- sp.onpointerdown=ev=>{ev.preventDefault();sp.setPointerCapture(ev.pointerId);sp.classList.add('drag');document.body.classList.add('dragging');
-  const rc=box.getBoundingClientRect();
-  sp.onpointermove=e=>apply(d==='row'?(e.clientX-rc.left)/rc.width:(e.clientY-rc.top)/rc.height);
-  sp.onpointerup=()=>{sp.onpointermove=null;sp.classList.remove('drag');document.body.classList.remove('dragging');save()}};
- sp.onkeydown=e=>{const k={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key];if(!k)return;e.preventDefault();apply((S.sizes[path]||.5)+k*.05);save()};
- sp.ondblclick=()=>{apply(.5);save()}}
-
-function layout(){
- const L=LAYOUTS[S.mode];document.body.classList.toggle('single',false);
- $('main').innerHTML='';panes.length=0;
- const root=buildTree(L.tree,'r');if(!root.classList.contains('box')){const b=document.createElement('div');b.className='box row';b.appendChild(root);$('main').appendChild(b)}else $('main').appendChild(root);
- for(let i=0;i<count(L.tree);i++)loadPane(i);
- $('layouts').querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.m===S.mode);b.setAttribute('aria-pressed',String(b.dataset.m===S.mode))});
+// ---- drawing
+function draw(){
+ $('main').innerHTML='';
+ let r=node(D.root);if(D.root.tabs){const b=el('div','box row');b.appendChild(r);r=b}
+ $('main').appendChild(r);
+ const live=new Set(leaves(D.root).flatMap(l=>l.tabs.map(x=>x.id)));
+ [...frames.keys()].forEach(k=>{if(!live.has(k))frames.delete(k)});
+ $('layouts').querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b.dataset.m===D.mode);b.setAttribute('aria-pressed',String(b.dataset.m===D.mode))});
  render()}
+function node(n){
+ if(n.tabs)return paneEl(n);
+ const box=el('div','box '+n.d);
+ n.k.forEach((c,i)=>{if(i)box.appendChild(splitter(n,i-1,box));const e=node(c);e.style.flex=n.s[i]+' 1 0';box.appendChild(e)});
+ return box}
+function splitter(n,i,box){
+ const sp=el('div','split');sp.setAttribute('role','separator');sp.tabIndex=0;sp.setAttribute('aria-orientation',n.d==='row'?'vertical':'horizontal');
+ sp.title='Drag to resize. Double-click to even out.';
+ const A=()=>box.children[2*i],B=()=>box.children[2*i+2];
+ const apply=v=>{const tot=n.s[i]+n.s[i+1];v=Math.min(tot*.92,Math.max(tot*.08,v));n.s[i]=v;n.s[i+1]=tot-v;A().style.flex=n.s[i]+' 1 0';B().style.flex=n.s[i+1]+' 1 0'};
+ sp.onpointerdown=ev=>{ev.preventDefault();sp.setPointerCapture(ev.pointerId);sp.classList.add('drag');document.body.classList.add('resizing');
+  const a=A().getBoundingClientRect(),b=B().getBoundingClientRect(),tot=n.s[i]+n.s[i+1];
+  sp.onpointermove=e=>apply(tot*(n.d==='row'?(e.clientX-a.left)/(b.right-a.left):(e.clientY-a.top)/(b.bottom-a.top)));
+  sp.onpointerup=()=>{sp.onpointermove=null;sp.classList.remove('drag');document.body.classList.remove('resizing');save()}};
+ sp.onkeydown=e=>{const k={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.key];if(!k)return;e.preventDefault();apply(n.s[i]+k*.05*(n.s[i]+n.s[i+1]));save()};
+ sp.ondblclick=()=>{apply((n.s[i]+n.s[i+1])/2);save()};
+ return sp}
+function paneEl(n){
+ const pe=el('section','pane');pe._leaf=n;pe.setAttribute('aria-label','Pane');
+ const head=el('div','phead'),strip=el('div','tabs');strip.setAttribute('role','tablist');head.appendChild(strip);
+ const body=el('div','pbody'),empty=el('div','empty');body.appendChild(empty);
+ pe.append(head,body);n._el={pe,strip,body,empty};
+ fillStrip(n);showActive(n);return pe}
+function fillStrip(n){
+ const P=n._el;if(!P)return;P.strip.innerHTML='';
+ n.tabs.forEach((x,i)=>{
+  const t=el('div','tab'+(i===n.a?' on':'')+(st[x.g]&&st[x.g].errors&&st[x.g].errors[x.t]?' err':''));
+  const b=el('button','tl');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===n.a));
+  b.title=GAMES[x.g].title+': '+label(x)+'. Drag to move it or split the view; middle-click to close.';
+  if(multi){const g=el('span','g');g.textContent=SHORT(x.g);b.appendChild(g)}
+  b.appendChild(document.createTextNode(label(x)));
+  b.onclick=()=>{if(dragged)return;activate(n,i)};
+  const c=el('button','tx');c.type='button';c.innerHTML='&times;';c.title='Close tab';c.setAttribute('aria-label','Close '+(multi?SHORT(x.g)+' ':'')+label(x));
+  c.onclick=e=>{e.stopPropagation();closeTab(n,i)};
+  t.onauxclick=e=>{if(e.button===1){e.preventDefault();closeTab(n,i)}};
+  t.onmousedown=e=>{if(e.button===1)e.preventDefault()};
+  t.onpointerdown=e=>startDrag(n,i,e);
+  t.append(b,c);P.strip.appendChild(t)});
+ const add=el('button','tadd');add.type='button';add.innerHTML='+';add.title='Open a tab here';add.setAttribute('aria-label','Open a tab in this pane');
+ add.onclick=e=>{e.stopPropagation();menu(n,add)};P.strip.appendChild(add)}
+function showActive(n){
+ const P=n._el;if(!P)return;const x=n.tabs[n.a];
+ P.body.querySelectorAll('iframe').forEach(f=>{f.style.display='none'});
+ if(!x){P.empty.style.display='flex';P.empty.textContent='No tabs open. Press + to open one.';return}
+ const s=st[x.g];
+ if(!s||!s.built_at){P.empty.style.display='flex';P.empty.textContent=s&&s.building?'Building '+GAMES[x.g].title+' from your save...':'No pages yet for '+GAMES[x.g].title+'. Press Refresh.';return}
+ P.empty.style.display='none';
+ const url='/p/'+page(x.g,x.t)+'?v='+s.built_at;
+ let f=frames.get(x.id);
+ if(!f||f.parentNode!==P.body){f=el('iframe');f.title=GAMES[x.g].title+' '+label(x);f.addEventListener('load',()=>{f.dataset.ready='1';skin(f)});P.body.appendChild(f);frames.set(x.id,f)}
+ f.style.display='';
+ if(f.dataset.url!==url){keep(f,f.dataset.url&&f.dataset.url.split('?')[0]===url.split('?')[0]);f.dataset.url=url;f.dataset.ready='';f.src=url}}
+function activate(n,i){n.a=i;D.last=n.tabs[i]&&n.tabs[i].g;if(D.last)localStorage.setItem('hubGame',D.last);save();fillStrip(n);showActive(n)}
+function closeTab(n,i){
+ const x=n.tabs.splice(i,1)[0];const f=frames.get(x.id);if(f)f.remove();frames.delete(x.id);
+ if(i<n.a||n.a>=n.tabs.length)n.a=Math.max(0,n.a-1);
+ D.mode=null;
+ if(!n.tabs.length&&n!==D.root){D.root=tidy(D.root)||leaf([]);save();draw();return}
+ save();fillStrip(n);showActive(n);$('layouts').querySelectorAll('button').forEach(b=>b.classList.remove('on'));render()}
+
+// ---- the + menu: every tab of every game
+let openMenu=null;
+function closeMenu(){if(openMenu){openMenu.remove();openMenu=null}}
+function menu(n,anchor){
+ if(openMenu){const same=openMenu._for===n;closeMenu();if(same)return}
+ const m=el('div','menu');m._for=n;m.setAttribute('role','menu');
+ gameList.forEach(g=>{
+  if(multi){const h=el('h4');h.textContent=GAMES[g].title;m.appendChild(h)}
+  GAMES[g].tabs.forEach(([t,lab])=>{const b=el('button');b.type='button';b.setAttribute('role','menuitem');b.textContent=lab;
+   const here=n.tabs.findIndex(x=>x.g===g&&x.t===t);if(here>=0){const e=el('em');e.textContent='open here';b.appendChild(e)}
+   b.onclick=()=>{closeMenu();if(here>=0){activate(n,here);return}n.tabs.push(tab(g,t));D.mode=null;activate(n,n.tabs.length-1);render()};
+   m.appendChild(b)})});
+ document.body.appendChild(m);openMenu=m;
+ const r=anchor.getBoundingClientRect();m.style.top=Math.min(r.bottom+4,innerHeight-m.offsetHeight-8)+'px';m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';
+ const first=m.querySelector('button');if(first)first.focus()}
+document.addEventListener('pointerdown',e=>{if(openMenu&&!openMenu.contains(e.target))closeMenu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
+window.addEventListener('blur',closeMenu);
+
+// ---- dragging a tab: onto a pane's tabs or middle moves it there; onto a pane's edge splits that pane; onto the window's edge docks it full length
+let dragged=false;
+function zoneAt(x,y){
+ const M=$('main').getBoundingClientRect();if(x<M.left||x>M.right||y<M.top||y>M.bottom)return null;
+ const E=18,R=(l,t,w,h)=>({left:l,top:t,width:w,height:h});
+ if(x-M.left<E)return {root:1,side:'left',r:R(M.left,M.top,M.width*.3,M.height)};
+ if(M.right-x<E)return {root:1,side:'right',r:R(M.right-M.width*.3,M.top,M.width*.3,M.height)};
+ if(M.bottom-y<E)return {root:1,side:'bottom',r:R(M.left,M.bottom-M.height*.3,M.width,M.height*.3)};
+ const hit=document.elementFromPoint(x,y),pe=hit&&hit.closest('.pane');if(!pe)return null;
+ const L=pe._leaf,r=pe.getBoundingClientRect(),h=pe.querySelector('.phead').getBoundingClientRect();
+ if(y<=h.bottom)return {leaf:L,side:'center',r:R(r.left,r.top,r.width,r.height)};
+ const fx=(x-r.left)/r.width,fy=(y-h.bottom)/(r.bottom-h.bottom),d={left:fx,right:1-fx,top:fy,bottom:1-fy};
+ const side=Object.keys(d).reduce((a,b)=>d[a]<=d[b]?a:b);
+ if(d[side]>.28)return {leaf:L,side:'center',r:R(r.left,r.top,r.width,r.height)};
+ const bh=r.bottom-h.bottom;
+ return {leaf:L,side,r:side==='left'?R(r.left,h.bottom,r.width/2,bh):side==='right'?R(r.left+r.width/2,h.bottom,r.width/2,bh)
+  :side==='top'?R(r.left,h.bottom,r.width,bh/2):R(r.left,h.bottom+bh/2,r.width,bh/2)}}
+function startDrag(n,i,ev){
+ if(ev.button!==0||ev.target.closest('.tx'))return;
+ const sx=ev.clientX,sy=ev.clientY;let on=false,ghost=null,hint=null,z=null;dragged=false;
+ const move=e=>{
+  if(!on){if(Math.hypot(e.clientX-sx,e.clientY-sy)<6)return;on=dragged=true;closeMenu();document.body.classList.add('dragging');
+   ghost=el('div','ghost');ghost.textContent=(multi?SHORT(n.tabs[i].g)+' ':'')+label(n.tabs[i]);hint=el('div','dockhint');document.body.append(hint,ghost)}
+  ghost.style.left=(e.clientX+14)+'px';ghost.style.top=(e.clientY+10)+'px';
+  z=zoneAt(e.clientX,e.clientY);
+  const pointless=!z||(z.leaf===n&&(z.side==='center'||n.tabs.length===1));
+  hint.style.display=pointless?'none':'block';
+  if(!pointless)Object.assign(hint.style,{left:z.r.left+'px',top:z.r.top+'px',width:z.r.width+'px',height:z.r.height+'px'})};
+ const end=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);
+  if(!on)return;ghost.remove();hint.remove();document.body.classList.remove('dragging');setTimeout(()=>{dragged=false},0);
+  if(z)drop(n,i,z)};
+ addEventListener('pointermove',move);addEventListener('pointerup',end);addEventListener('pointercancel',end)}
+function drop(src,i,z){
+ if(z.leaf===src&&(z.side==='center'||src.tabs.length===1))return;
+ const x=src.tabs.splice(i,1)[0];
+ if(i<src.a||src.a>=src.tabs.length)src.a=Math.max(0,src.a-1);
+ if(z.side==='center'){z.leaf.tabs.push(x);z.leaf.a=z.leaf.tabs.length-1}
+ else{
+  const nl=leaf([x]),d=z.side==='left'||z.side==='right'?'row':'col',first=z.side==='left'||z.side==='top';
+  if(z.root){const r=D.root;D.root={d,k:first?[nl,r]:[r,nl],s:first?[.3,.7]:[.7,.3]}}
+  else{const L=z.leaf,p=parentOf(L);
+   if(p&&p.d===d){const j=p.k.indexOf(L),half=p.s[j]/2;p.s[j]=half;p.k.splice(first?j:j+1,0,nl);p.s.splice(first?j:j+1,0,half)}
+   else{const sp={d,k:first?[nl,L]:[L,nl],s:[.5,.5]};if(p)p.k[p.k.indexOf(L)]=sp;else D.root=sp}}}
+ D.mode=null;D.root=tidy(D.root)||leaf([]);save();draw()}
+
+// ---- quick arrangements keep the tabs you have open: extra panes fold into the last one, new panes get the next game
+function arrange(m){
+ const n=count(LAYOUTS[m].tree);
+ let groups=leaves(D.root).filter(l=>l.tabs.length).map(l=>leaf(l.tabs,l.a));
+ while(groups.length>n){const last=groups.pop(),g=groups[groups.length-1],has=new Set(g.tabs.map(x=>x.g+'|'+x.t));g.tabs=g.tabs.concat(last.tabs.filter(x=>!has.has(x.g+'|'+x.t)))}
+  while(groups.length<n){const g=gameList[groups.length%gameList.length];const ts=allOf(g);
+  const active=new Set(groups.map(l=>l.tabs[l.a]&&l.tabs[l.a].g+'|'+l.tabs[l.a].t));
+  let a=ts.findIndex(x=>!active.has(x.g+'|'+x.t));groups.push(leaf(ts,Math.max(0,a)))}
+ const conv=t=>typeof t==='number'?groups[t]:{d:t.d,k:t.k.map(conv),s:t.k.map(()=>1/t.k.length)};
+ D.root=tidy(conv(LAYOUTS[m].tree))||leaf([]);D.mode=m;save();draw()}
 
 function render(){
  const open=openGames();
@@ -246,27 +368,30 @@ async function refresh(g){await fetch('/api/refresh?game='+g,{method:'POST'});po
 $('refresh').onclick=()=>openGames().forEach(refresh);
 async function poll(){try{st=await (await fetch('/api/status')).json()}catch(e){$('saves').textContent='Zelda Tools stopped. Run it again.';return}
  if(started&&st._started!==started){location.reload();return}started=st._started;delete st._started;
- const n=count(LAYOUTS[S.mode].tree);
  for(const g in st){const s=st[g];
-  if(seen[g]!==s.built_at){seen[g]=s.built_at;for(let i=0;i<n;i++)if(S.panes[i].g===g)loadPane(i)}
+  if(seen[g]!==s.built_at){seen[g]=s.built_at;
+   leaves(D.root).forEach(l=>{if(!l.tabs.some(x=>x.g===g))return;
+    // hidden tabs of this game rebuild when next shown; the shown one reloads now
+    l.tabs.forEach((x,i)=>{if(x.g===g&&i!==l.a){const f=frames.get(x.id);if(f){f.remove();frames.delete(x.id)}}});
+    fillStrip(l);showActive(l)})}
   if(auto.checked&&s.stale&&!s.building&&s.save_age>4&&openGames().includes(g))refresh(g)}
  render()}
 
-Object.entries(LAYOUTS).forEach(([m,L])=>{const b=document.createElement('button');b.type='button';b.dataset.m=m;b.title=L.name;b.setAttribute('aria-label',L.name+' layout');
+Object.entries(LAYOUTS).forEach(([m,L])=>{const b=el('button');b.type='button';b.dataset.m=m;b.title=L.name+' (keeps your open tabs)';b.setAttribute('aria-label',L.name+' layout');
  const n=count(L.tree),cols=L.grid.split('"').filter(x=>x.trim()).map(r=>r.trim().split(' '));
- const g=document.createElement('span');g.className='lay';g.style.gridTemplateAreas=L.grid;g.style.gridTemplateColumns='repeat('+cols[0].length+',1fr)';
- 'abcd'.slice(0,n).split('').forEach(a=>{const c=document.createElement('i');c.style.gridArea=a;g.appendChild(c)});
- b.appendChild(g);b.onclick=()=>{S.mode=m;save();layout()};$('layouts').appendChild(b)});
-// links between tabs: a page asks to open the Map (or any tab) at a spot; use a pane already showing it, else the pane that asked
-window.addEventListener('message',e=>{const m=e.data;if(!m||m.type!=='zt-open'||!GAMES[m.game]||!GAMES[m.game].tabs.some(x=>x[0]===m.tab))return;
- const n=count(LAYOUTS[S.mode].tree);let i=S.panes.slice(0,n).findIndex(p=>p.g===m.game&&p.t===m.tab);
- if(i<0)i=Math.max(0,panes.findIndex(P=>P&&P.iframe&&P.iframe.contentWindow===e.source));
- const p=S.panes[i],same=p.g===m.game&&p.t===m.tab&&panes[i]&&panes[i].iframe;
- if(!same){p.g=m.game;p.t=m.tab;save();layout()}
- const f=panes[i]&&panes[i].iframe;if(!f)return;
+ const g=el('span','lay');g.style.gridTemplateAreas=L.grid;g.style.gridTemplateColumns='repeat('+cols[0].length+',1fr)';
+ 'abcd'.slice(0,n).split('').forEach(a=>{const c=el('i');c.style.gridArea=a;g.appendChild(c)});
+ b.appendChild(g);b.onclick=()=>arrange(m);$('layouts').appendChild(b)});
+// links between tabs: a page asks to open the Map (or any tab) at a spot; use a pane already showing it, else open it beside the page that asked
+window.addEventListener('message',e=>{const m=e.data;if(!m||m.type!=='zt-open'||!valid({g:m.game,t:m.tab}))return;
+ const ls=leaves(D.root);let L=null,idx=-1;
+ ls.forEach(l=>{const j=l.tabs.findIndex(x=>x.g===m.game&&x.t===m.tab);if(j>=0&&(!L||l.a===j)){L=l;idx=j}});
+ if(!L){L=ls.find(l=>l.tabs.some(x=>{const f=frames.get(x.id);return f&&f.contentWindow===e.source}))||ls[0];L.tabs.push(tab(m.game,m.tab));idx=L.tabs.length-1}
+ activate(L,idx);render();
+ const f=frames.get(L.tabs[idx].id);if(!f)return;
  const send=()=>{try{f.contentWindow.postMessage(Object.assign({type:'zt-goto'},m.goto||{}),'*')}catch(x){}};
- if(same)send();else f.addEventListener('load',()=>setTimeout(send,400),{once:true})});
-poll().then(()=>{layout();openGames().forEach(g=>{if(!st[g]||!st[g].built_at)refresh(g)})});
+ if(f.dataset.ready)send();else f.addEventListener('load',()=>setTimeout(send,400),{once:true})});
+poll().then(()=>{draw();openGames().forEach(g=>{if(!st[g]||!st[g].built_at)refresh(g)})});
 setInterval(poll,3000);
 </script></body></html>
 """
