@@ -294,6 +294,11 @@ seg('show','show','owned');
 // shopping list, worked out live: mode (next / my armor to max / everything to max / a run of star tiers) and an optional pick
 const SB=[...document.querySelectorAll('#scope button')],TB=[...document.querySelectorAll('#tiers button')];
 const PK='armor_pick_'+document.title,PICK=new Set(JSON.parse(localStorage.getItem(PK)||'[]'));
+// materials picked for a route (+ route on a card); the amount is always what you're still short
+const RK='armor_rpick_'+document.title,RP=new Set(JSON.parse(localStorage.getItem(RK)||'[]'));
+document.addEventListener('click',e=>{const b=e.target.closest('button.rp,a.rpclear');if(!b)return;e.preventDefault();
+ if(b.classList.contains('rpclear'))RP.clear();else if(RP.has(b.dataset.m))RP.delete(b.dataset.m);else RP.add(b.dataset.m);
+ localStorage.setItem(RK,JSON.stringify([...RP]));render()});
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function pool(v){const p=SHOP.pieces;if(PICK.size)return p.filter(x=>PICK.has(x.id));return v==='all'?p:p.filter(x=>x.own)}
 function steps(x,v){if(v==='next')return x.steps.slice(0,1);if(v[0]==='r')return x.steps.filter(s=>s.s>=+v[1]&&s.s<=+v[2]);return x.steps}
@@ -310,11 +315,13 @@ function render(){const v=document.body.dataset.scope;if(!v)return;const ps=pool
  const short=rows.filter(([m,n])=>have(m)<n).length;
  if(price)h+=row('<span class="rupee">&#9670;</span><span>Rupees</span>',SHOP.rupees,price,'money');
  if(rows.length&&!short)h+='<div class="note allset">You have everything for this. &#10003;</div>';
- h+=rows.map(([m,n])=>{const [nm,,ic]=SHOP.mats[m];return row((ic?`<img src="${ic}" alt="">`:'')+`<span title="${esc(nm)}">${esc(nm)}</span><a href="#" class="where" data-r="${esc(JSON.stringify([[nm,Math.max(1,n-have(m))]]))}" title="Make the best farming route for it on the Map">where?</a>`,have(m),n)}).join('');
+ h+=rows.map(([m,n])=>{const [nm,,ic]=SHOP.mats[m];return row((ic?`<img src="${ic}" alt="">`:'')+`<span title="${esc(nm)}">${esc(nm)}</span><a href="#" class="where" data-r="${esc(JSON.stringify([[nm,Math.max(1,n-have(m))]]))}" title="Make the best farming route for it on the Map">where?</a>`+(have(m)<n?`<button type="button" class="rp${RP.has(m)?' on':''}" data-m="${esc(m)}" aria-pressed="${RP.has(m)}" title="${RP.has(m)?'Take it off the route':'Add it to a route with other picks'}">${RP.has(m)?'&#10003; on route':'+ route'}</button>`:''),have(m),n)}).join('');
+ const picked=rows.filter(([m,n])=>RP.has(m)&&have(m)<n);
  if(!rows.length&&!price)h+='<div class="note d">Nothing here: '+(ps.length?'these pieces are already past this.':'no pieces match.')+'</div>';
  document.getElementById('listbody').innerHTML=h;
  document.getElementById('listsum').innerHTML=`<b class="${short?'lsh':'lok'}">${short} short</b> &middot; ${rows.length-short} covered`+(price?` &middot; ${price} rupees`:'')+(PICK.size?` &middot; ${ps.length} picked`:'')
-  +(short?` &middot; <a href="#" class="routeshort" title="Make a route on the Map that gathers what you're short of" data-r="${esc(JSON.stringify(rows.filter(([m,n])=>have(m)<n).map(([m,n])=>[SHOP.mats[m][0],n-have(m)])))}">route for what's short</a>`:'');
+  +(short?` &middot; <a href="#" class="routeshort" title="Make a route on the Map that gathers everything you're short of" data-r="${esc(JSON.stringify(rows.filter(([m,n])=>have(m)<n).map(([m,n])=>[SHOP.mats[m][0],n-have(m)])))}">route all ${short} short</a>`:'')
+  +(picked.length?` &middot; <a href="#" class="routeshort" title="Make the best route on the Map for the materials you picked, as many as you're short" data-r="${esc(JSON.stringify(picked.map(([m,n])=>[SHOP.mats[m][0],n-have(m)])))}">route the ${picked.length} marked</a> <a href="#" class="rpclear" title="Unmark them all">clear</a>`:'');
  // star buttons with nothing in them for this pick are dimmed
  TB.forEach(b=>{const n=+b.dataset.n;b.classList.toggle('none',!pool('owned').some(x=>x.steps.some(s=>s.s===n)))});
  chips()}
@@ -451,6 +458,8 @@ def build_page(p, sav):
            '#listdesc{margin:0 0 8px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}'
            '.card{background:#1b2024;border:1px solid var(--line);border-left:3px solid var(--short);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}'
            '#listsum a.routeshort{color:var(--gold);text-decoration:none}#listsum a.routeshort:hover{text-decoration:underline}'
+           '#listsum a.rpclear{color:var(--dim);font-size:12px}.card .rp{flex:none;margin-left:6px;background:#2a3237;border:1px solid var(--line);color:var(--dim);border-radius:10px;font:inherit;font-size:11px;padding:1px 8px;cursor:pointer}'
+           '.card .rp:hover{color:var(--text)}.card .rp.on{background:#3a3220;border-color:#7a6a34;color:var(--gold)}'
            '.card a.where{margin-left:auto;flex:none;font-size:11px;font-weight:normal;color:var(--gold);text-decoration:none;opacity:.8}.card a.where:hover{opacity:1;text-decoration:underline}.mc a.where{font-size:11px;color:var(--gold);text-decoration:none;opacity:.8}.mc a.where:hover{opacity:1;text-decoration:underline}'
            '.card .ct{display:flex;align-items:center;gap:8px;font-weight:600;min-width:0}.card .ct span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
            '.card .ct img,.card .ct .rupee{width:30px;height:30px;flex:none}.card .cn{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim)}'
