@@ -26,6 +26,7 @@ GAMES = {
         ('recipes', 'Recipes', 'totk-recipes.html', ['recipes.py', 'totk', '--no-open']),
         ('shops', 'Shops', 'totk-shops.html', ['shops.py', 'totk', '--page']),
         ('stats', 'Stats', 'totk-stats.html', ['stats.py', 'totk', '--no-open']),
+        ('journal', 'Journal', 'totk-journal.html', ['journal.py', 'totk']),
     ]},
     'botw': {'title': 'Breath of the Wild', 'saves': ('save', 'game_data.sav'), 'tabs': [
         ('progress', 'Progress', 'botw-progress.html', ['progress.py', 'botw', '--no-open']),
@@ -35,6 +36,7 @@ GAMES = {
         ('recipes', 'Recipes', 'botw-recipes.html', ['recipes.py', 'botw', '--no-open']),
         ('shops', 'Shops', 'botw-shops.html', ['shops.py', 'botw', '--page']),
         ('stats', 'Stats', 'botw-stats.html', ['stats.py', 'botw', '--no-open']),
+        ('journal', 'Journal', 'botw-journal.html', ['journal.py', 'botw']),
     ]},
 }
 PAGES = {t[2] for g in GAMES.values() for t in g['tabs']}
@@ -427,6 +429,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, SHELL.replace('%(games)s', json.dumps(tabs)))
         if u.path == '/api/status':
             return self.send(200, json.dumps({**status(), '_started': STARTED, '_code': CODE}), 'application/json')
+        if u.path == '/api/shots':  # the photo journal: your screenshots, newest first
+            import journal
+            return self.send(200, json.dumps({'shots': journal.shots(), 'folders': [str(r) for r in journal.roots()]}), 'application/json')
+        if u.path == '/api/shot':  # one picture, only from the screenshot folders
+            import journal
+            p = journal.path_of(parse_qs(u.query).get('id', [''])[0])
+            if p:
+                kind = {'.png': 'image/png', '.webp': 'image/webp'}.get(p.suffix.lower(), 'image/jpeg')
+                return self.send(200, p.read_bytes(), kind, 'max-age=3600')
+            return self.send(404, 'not found', 'text/plain')
+        if u.path == '/api/journal':
+            import journal
+            g = parse_qs(u.query).get('game', [''])[0]
+            return self.send(200, json.dumps(journal.load(g) if g in games else []), 'application/json')
         if u.path.startswith('/p/icon-cache/'):
             parts = Path(u.path).parts[3:]  # /p/icon-cache/<game>/<actor>.png
             p = (HERE / 'icon-cache').joinpath(*parts) if len(parts) == 2 and parts[0] in ('totk', 'botw') else Path('-')
@@ -477,6 +493,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, '{"ok":true}', 'application/json')
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
+        if u.path == '/api/journal' and self.client_address[0] == '127.0.0.1':  # save the photo journal's notes
+            import journal
+            g = parse_qs(u.query).get('game', [''])[0]
+            n = int(self.headers.get('Content-Length') or 0)
+            if g in games and 0 < n < 5_000_000:
+                try:
+                    saved = journal.save(g, json.loads(self.rfile.read(n)))
+                    return self.send(200, json.dumps({'ok': True, 'n': len(saved)}), 'application/json')
+                except Exception:  # noqa: BLE001
+                    pass
+            return self.send(400, '{"ok":false}', 'application/json')
         if u.path == '/api/refresh':
             g = parse_qs(u.query).get('game', [''])[0]
             if g in games:
