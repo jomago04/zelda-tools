@@ -10,8 +10,8 @@
   const $ = id => document.getElementById(id);
   const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const KEY = 'wm_route_' + W.game, SAVES = 'wm_routes_' + W.game;
-  const R = Object.assign({goals: [], area: 'view', loop: false, max: 60, start: null}, JSON.parse(localStorage.getItem(KEY) || '{}'));
-  const keep = () => localStorage.setItem(KEY, JSON.stringify({goals: R.goals, area: R.area, loop: R.loop, max: R.max, start: R.start}));
+  const R = Object.assign({goals: [], area: 'view', loop: false, max: 60, start: null, warp: 'walk', warpCost: 300}, JSON.parse(localStorage.getItem(KEY) || '{}'));
+  const keep = () => localStorage.setItem(KEY, JSON.stringify({goals: R.goals, area: R.area, loop: R.loop, max: R.max, start: R.start, warp: R.warp, warpCost: R.warpCost}));
   let route = null;     // {layer, start, stops: [{t, i, x, z, gets: [[goalIdx, amount]]}], got: [..], dist}
   let world = null, pending = [];
   const fmt = n => n >= 10 || n === Math.round(n) ? String(Math.round(n)) : n.toFixed(1);
@@ -29,6 +29,8 @@
       <label class="mini" title="Come back to where you started"><input type="checkbox" id="rloop"> loop</label>
       <label class="mini" title="Most stops on the route">max <input type="number" id="rmax" min="5" max="300" step="5"></label>
     </div>
+    <div class="ropts"><span class="d">Travel</span><div class="seg" role="group" aria-label="Travel"><button type="button" data-w="walk" title="Walk the whole way: straight lines between stops">Walk</button><button type="button" data-w="free" title="Warp to a shrine or lightroot when that's closer than walking">Warp</button><button type="button" data-w="cost" title="Warp only when it saves more than this much walking">Warp if &gt;</button></div><label class="mini" id="rwcost" title="A warp has to save this much walking to be worth it"><input type="number" id="rwc" min="0" max="5000" step="50"> m</label></div>
+    <div class="d" id="rwnote"></div>
     <div class="ropts"><button type="button" class="rb" id="rstart">Set start</button><span class="d" id="rstartlbl"></span></div>
     <div class="ropts"><button type="button" class="rb go" id="rgo">Make route</button><button type="button" class="rb" id="rclear">Clear</button></div>
     <div id="rout"></div>
@@ -135,6 +137,42 @@
 
   // ---- the route: greedy by "share of what's still needed per step", then 2-opt to untangle
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  // warp points: the shrines and lightroots you've finished (those are surely unlocked), on this layer
+  const WARP_CATS = /^(shrines|lightroots|towers|skyview towers)$/i;
+  function warps(li) {
+    return P.items.filter(it => it[2] === li && it[5] && WARP_CATS.test(P.cats[it[3]].name)).map(it => ({x: it[0], z: it[1], name: it[4]}));
+  }
+  // travel between two spots: walk, or warp to the warp point nearest the next spot and walk from there
+  function traveller(li) {
+    const on = R.warp !== 'walk', ws = on ? warps(li) : [], fee = R.warp === 'cost' ? Math.max(0, +R.warpCost || 0) : 0;
+    const near = new WeakMap();
+    const nearest = b => {
+      let n = near.get(b);
+      if (!n) { n = {d: Infinity, w: null}; ws.forEach(w => { const d = dist(w, b); if (d < n.d) n = {d, w}; }); near.set(b, n); }
+      return n;
+    };
+    const cost = (a, b) => {
+      const walk = dist(a, b);
+      if (!ws.length) return walk;
+      const n = nearest(b);
+      return Math.min(walk, fee + n.d);
+    };
+    const how = (a, b) => {  // {walk: metres walked, warp: warp point or null}
+      const walk = dist(a, b);
+      if (!ws.length) return {walk, warp: null};
+      const n = nearest(b);
+      return fee + n.d < walk ? {walk: n.d, warp: n.w} : {walk, warp: null};
+    };
+    return {cost, how, count: ws.length, on};
+  }
+  function legsOf(start, stops, loop, T) {
+    const legs = [];
+    let p = start, walk = 0, nw = 0;
+    const step = c => { const h = T.how(p, c); legs.push(h); walk += h.walk; if (h.warp) nw++; p = c; };
+    stops.forEach(step);
+    if (loop && stops.length) step(start);
+    return {legs, walk, warps: nw};
+  }
   function build() {
     if (!world || !R.goals.length) return;
     const li = W.layers.indexOf(M.layer);
@@ -147,6 +185,7 @@
     const left = want.slice();
     const stops = [], used = new Set();
     let pos = start;
+    const T = traveller(li);
     const max = Math.max(1, R.max | 0);
     while (stops.length < max && left.some(v => v > 1e-6)) {
       let best = null, bs = 0;
@@ -156,7 +195,7 @@
         let gain = 0;
         for (let gi = 0; gi < left.length; gi++) if (left[gi] > 0 && c.y[gi] > 0) gain += Math.min(left[gi], c.y[gi]) / want[gi];
         if (!gain) continue;
-        const s = gain / (dist(pos, c) + 40);  // +40: a short detour for a lot beats a tiny step for a little
+        const s = gain / (T.cost(pos, c) + 40);  // +40: a short detour for a lot beats a tiny step for a little
         if (s > bs) { bs = s; best = k; }
       }
       if (best == null) break;
@@ -166,17 +205,16 @@
       stops.push(c);
       pos = c;
     }
-    twoOpt(start, stops, R.loop);
+    twoOpt(start, stops, R.loop, T);
     const got = R.goals.map((g, gi) => stops.reduce((s, c) => s + c.y[gi], 0));
-    let d = 0, p = start;
-    stops.forEach(c => { d += dist(p, c); p = c; });
-    if (R.loop && stops.length) d += dist(p, start);
-    route = {layer: M.layer, start, stops, got, want, total, dist: d, goals: R.goals.map(g => ({...g}))};
+    const L_ = legsOf(start, stops, R.loop, T);
+    route = {layer: M.layer, start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g}))};
     out(); M.draw();
   }
-  function twoOpt(start, s, loop) {
+  function twoOpt(start, s, loop, T) {
     const n = s.length;
     if (n < 3) return;
+    if (T && T.on && T.count) return twoOptAsym(start, s, loop, T);
     const pt = i => i < 0 ? start : i >= n ? (loop ? start : null) : s[i];
     const d = (a, b) => (a && b ? dist(a, b) : 0);
     for (let pass = 0, better = true; better && pass < 30; pass++) {
@@ -187,6 +225,23 @@
           for (let x = i, y = j; x < y; x++, y--) { const t = s[x]; s[x] = s[y]; s[y] = t; }
           better = true;
         }
+      }
+    }
+  }
+
+  // with warps, going A->B can cost less than B->A, so try each reversal and keep it if the whole stretch gets cheaper
+  function twoOptAsym(start, s, loop, T) {
+    const n = s.length;
+    const pt = i => i < 0 ? start : i >= n ? (loop ? start : null) : s[i];
+    const stretch = (i, j) => { let c = 0; for (let k = i - 1; k <= j; k++) { const a = pt(k), b = pt(k + 1); if (a && b) c += T.cost(a, b); } return c; };
+    const t0 = performance.now();
+    for (let pass = 0, better = true; better && pass < 12 && performance.now() - t0 < 1500; pass++) {
+      better = false;
+      for (let i = 0; i < n - 1; i++) for (let j = i + 1; j < n; j++) {
+        const before = stretch(i, j);
+        for (let x = i, y = j; x < y; x++, y--) { const t = s[x]; s[x] = s[y]; s[y] = t; }
+        if (stretch(i, j) < before - 0.01) better = true;
+        else for (let x = i, y = j; x < y; x++, y--) { const t = s[x]; s[x] = s[y]; s[y] = t; }
       }
     }
   }
@@ -207,10 +262,10 @@
       return `<li class="${ok ? 'ok' : 'sh'}"><span>${esc(g.label)}</span><b>${exp}${fmt(route.got[gi])}${g.qty ? ' / ' + g.qty : ''}</b></li>`;
     }).join('');
     const short = route.goals.some((g, gi) => route.got[gi] < route.want[gi] - 0.05);
-    el.innerHTML = `<div class="rsum"><b>${route.stops.length} stops</b> &middot; ${(route.dist / 1000).toFixed(1)} km on the ${esc(LN(route.layer))}${route.goals.some(g => g.type === 'item') ? ' &middot; ~ = expected from drop chances' : ''}</div>`
+    el.innerHTML = `<div class="rsum"><b>${route.stops.length} stops</b> &middot; ${(route.dist / 1000).toFixed(1)} km on foot${route.warps ? ` &middot; ${route.warps} warp${route.warps > 1 ? 's' : ''}` : ''} on the ${esc(LN(route.layer))}${route.goals.some(g => g.type === 'item') ? ' &middot; ~ = expected from drop chances' : ''}</div>`
       + `<ul class="rgot">${lines}</ul>`
       + (short ? `<div class="none">Not enough ${R.area === 'view' ? 'in this view: zoom out or pick "Whole layer"' : 'on this layer within ' + R.max + ' stops'}.</div>` : '')
-      + `<ol class="rstops">${route.stops.map((c, k) => `<li data-k="${k}"><span>${esc(stopName(c))}</span><em>${c.y.map((v, gi) => v > 0 ? `+${fmt(v)} ${esc(route.goals[gi].label)}` : '').filter(Boolean).join(', ')}</em></li>`).join('')}</ol>`
+      + `<ol class="rstops">${route.stops.map((c, k) => `<li data-k="${k}">${route.legs && route.legs[k] && route.legs[k].warp ? `<i class="rw">warp to ${esc(route.legs[k].warp.name)}</i>` : ''}<span>${esc(stopName(c))}</span><em>${c.y.map((v, gi) => v > 0 ? `+${fmt(v)} ${esc(route.goals[gi].label)}` : '').filter(Boolean).join(', ')}</em></li>`).join('')}</ol>`
       + '<div class="ropts"><input type="text" id="rname" placeholder="Name this route" maxlength="60"><button type="button" class="rb" id="rsave">Save</button></div>';
     el.querySelectorAll('.rstops li').forEach(li => li.onclick = () => {
       const c = route.stops[+li.dataset.k];
@@ -251,10 +306,8 @@
     R.area = area;
     stops.forEach(s => { const c = cands.get(s.t + s.i); if (c) s.y = c.y; });
     const got = r.goals.map((g, gi) => stops.reduce((s, c) => s + c.y[gi], 0));
-    let d = 0, p = r.start;
-    stops.forEach(c => { d += dist(p, c); p = c; });
-    if (r.loop && stops.length) d += dist(p, r.start);
-    route = {layer: r.layer, start: r.start, stops, got, want: r.goals.map((g, gi) => g.qty || got[gi]), dist: d, goals: r.goals};
+    const T = traveller(li), L_ = legsOf(r.start, stops, r.loop, T);
+    route = {layer: r.layer, start: r.start, stops, got, want: r.goals.map((g, gi) => g.qty || got[gi]), dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: r.goals};
     out(); frame(); M.draw();
   }
   function frame() {
@@ -269,11 +322,29 @@
       ctx.fillStyle = '#7bc47f'; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, 6.283); ctx.fill();
     }
     if (!route || W.layers.indexOf(route.layer) !== li || !route.stops.length) return;
-    const pts = [route.start, ...route.stops, ...(R.loop ? [route.start] : [])].map(c => proj(c.x, c.z));
+    const seq = [route.start, ...route.stops, ...(R.loop ? [route.start] : [])];
+    const pts = seq.map(c => proj(c.x, c.z));
     ctx.save();
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(12,14,16,.8)'; ctx.lineWidth = 6; ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+    // one path for walking legs; a warp leg starts at the warp point instead of the previous stop
+    const path = () => {
+      ctx.beginPath();
+      for (let k = 1; k < seq.length; k++) {
+        const leg = route.legs && route.legs[k - 1];
+        const from = leg && leg.warp ? proj(leg.warp.x, leg.warp.z) : pts[k - 1];
+        ctx.moveTo(from[0], from[1]); ctx.lineTo(pts[k][0], pts[k][1]);
+      }
+    };
+    path(); ctx.strokeStyle = 'rgba(12,14,16,.8)'; ctx.lineWidth = 6; ctx.stroke();
     ctx.strokeStyle = '#e7a07f'; ctx.lineWidth = 3; ctx.setLineDash([8, 5]); ctx.stroke(); ctx.setLineDash([]);
+    // warp points used: a blue diamond
+    (route.legs || []).forEach(leg => {
+      if (!leg.warp) return;
+      const [wx, wy] = proj(leg.warp.x, leg.warp.z);
+      if (!vis(wx, wy, 12)) return;
+      ctx.fillStyle = '#6cb2e8'; ctx.strokeStyle = '#0c0e10'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(wx, wy - 9); ctx.lineTo(wx + 7, wy); ctx.lineTo(wx, wy + 9); ctx.lineTo(wx - 7, wy); ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
     const [sx, sy] = pts[0];
     ctx.fillStyle = '#7bc47f'; ctx.strokeStyle = '#0c0e10'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 7, 0, 6.283); ctx.fill(); ctx.stroke();
     const r = zoom < 0 ? 7 : 9;
@@ -293,11 +364,17 @@
   function optsUi() {
     box.querySelectorAll('[data-a]').forEach(b => { b.classList.toggle('on', b.dataset.a === R.area); b.setAttribute('aria-pressed', String(b.dataset.a === R.area)); });
     $('rloop').checked = R.loop; $('rmax').value = R.max;
+    box.querySelectorAll('[data-w]').forEach(b => { b.classList.toggle('on', b.dataset.w === R.warp); b.setAttribute('aria-pressed', String(b.dataset.w === R.warp)); });
+    $('rwc').value = R.warpCost; $('rwcost').style.display = R.warp === 'cost' ? '' : 'none';
+    const nw = warps(W.layers.indexOf(M.layer)).length;
+    $('rwnote').textContent = R.warp === 'walk' ? '' : nw ? `warps to the ${nw} shrines/lightroots you've finished on the ${LN(M.layer)}` : `no finished shrines or lightroots on the ${LN(M.layer)} to warp to`;
     $('rstartlbl').textContent = R.start ? `start set on the ${LN(W.layers[R.start.l])}` : 'starts from the middle of the view';
     $('rlayer').textContent = 'on the ' + LN(M.layer);
   }
   box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { R.area = b.dataset.a; keep(); optsUi(); });
-  $('rloop').onchange = () => { R.loop = $('rloop').checked; keep(); if (route) { twoOpt(route.start, route.stops, R.loop); M.draw(); } };
+  box.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { R.warp = b.dataset.w; keep(); optsUi(); if (route) { build(); } });
+  $('rwc').onchange = () => { R.warpCost = Math.max(0, +$('rwc').value || 0); keep(); if (route) build(); };
+  $('rloop').onchange = () => { R.loop = $('rloop').checked; keep(); if (route) build(); };
   $('rmax').onchange = () => { R.max = Math.min(300, Math.max(5, +$('rmax').value || 60)); keep(); optsUi(); };
   $('rstart').onclick = () => {
     if (R.start) { R.start = null; keep(); optsUi(); $('rstart').textContent = 'Set start'; M.draw(); return; }
