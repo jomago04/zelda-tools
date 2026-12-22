@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 CACHE = HERE / 'world-cache'
-VERSION = 6
+VERSION = 7
 
 # what we keep, by actor name; anything else is kept only when the game gives it an English name (minus scenery)
 KINDS = [  # (kind, test on the actor name)
@@ -74,6 +74,7 @@ def _totk(folder):
             tops.append((p, 'depths'))
 
     objs, places, seen = [], [], set()
+    towers = []  # [x, z, layer, key, name]: Skyview Towers (the launch cannon carries its tower number)
     # how big a place is (when its name shows as you zoom in): 1 regions, 2 big, 4 middle, 8 small, 0 markers (shrines...)
     cat = {}
     try:
@@ -108,6 +109,9 @@ def _totk(folder):
             if act.startswith('MergedActor') and 'BancPath' in dyn and depth < 3:
                 walk(dyn['BancPath'].removesuffix('.bcett.byml') + '.bcett.byml.zs', layer, (x, y, z), depth + 1)
                 continue
+            if act == 'FldObj_Cannon_A_01' and dyn.get('TowerNo'):
+                tk = dyn['TowerNo']
+                towers.append([round(x, 1), round(z, 1), layer, tk, places_text.get(tk) or f'Skyview Tower {tk[5:]}'])
             if act == 'LocationMarker':
                 key = dyn.get('Location')
                 nm = places_text.get(key) if key else None
@@ -188,7 +192,7 @@ def _totk(folder):
                 out.setdefault(kind, []).insert(0, {'n': [1, 1], 'items': [[ha, 100.0]], 'horn': 1})
         if out:
             drops[act] = out
-    return objs, places, drops, names
+    return objs, places, drops, names, towers
 
 
 # ---------------------------------------------------------------- BotW
@@ -274,6 +278,8 @@ def _botw(folder):
             got.add(key)
             places.append([round(t.get('X', 0), 1), round(t.get('Z', 0), 1), 'surface', text[key], key, m.get('ShowLevel', 0)])
 
+    towers = [[round(m['Translate']['X'], 1), round(m['Translate']['Z'], 1), 'surface', m['MessageID'], text.get(m['MessageID'], m['MessageID'])]
+              for m in d.get('LocationMarker', []) if m.get('Icon') == 'Tower' and m.get('MessageID')]
     drops = {}
     for act in sorted({o[0] for o in objs if o[1] in ('enemy', 'ore')}):  # enemies and ore deposits
         pk = g.actor_pack(act)
@@ -299,7 +305,7 @@ def _botw(folder):
                 out.setdefault('normal' if tn == 'Normal' else tn.lower(), [{'n': [t.get('RepeatNumMin', 1), t.get('RepeatNumMax', 1)], 'items': items}])
         if out:
             drops[act] = out
-    return objs, places, drops, names
+    return objs, places, drops, names, towers
 
 
 # ---------------------------------------------------------------- cache
@@ -320,7 +326,7 @@ def _stamp(game, folder):
 
 def build(game, folder):
     t = time.time()
-    objs, places, drops, names = (_totk if game == 'totk' else _botw)(folder)
+    objs, places, drops, names, towers = (_totk if game == 'totk' else _botw)(folder)
     actors = sorted({o[0] for o in objs})
     ai = {a: i for i, a in enumerate(actors)}
     kinds = sorted({o[1] for o in objs})
@@ -334,6 +340,7 @@ def build(game, folder):
         'objects': [[o[2], o[4], o[3], layers.index(o[5]), ai[o[0]], o[6] or 0] for o in objs],
         'places': places,
         'drops': drops,
+        'towers': towers,
         'item_names': {},  # filled below: names of everything that can drop or sit in a chest
     }
     kind_of_actor = {}

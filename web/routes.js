@@ -137,11 +137,11 @@
 
   // ---- the route: greedy by "share of what's still needed per step", then 2-opt to untangle
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  // warp points: the shrines and lightroots you've finished (those are surely unlocked), on this layer
-  const WARP_CATS = /^(shrines|lightroots|towers|skyview towers)$/i;
+  // warp points your save has unlocked (shrines, towers, lightroots), on this layer. Locked ones are never used.
   function warps(li) {
-    return P.items.filter(it => it[2] === li && it[5] && WARP_CATS.test(P.cats[it[3]].name)).map(it => ({x: it[0], z: it[1], name: it[4]}));
+    return (W.warps || []).filter(w => w[2] === li && w[4]).map(w => ({x: w[0], z: w[1], name: w[3], type: w[5]}));
   }
+  const warpTotal = li => (W.warps || []).filter(w => w[2] === li).length;
   // travel between two spots: walk, or warp to the warp point nearest the next spot and walk from there
   function traveller(li) {
     const on = R.warp !== 'walk', ws = on ? warps(li) : [], fee = R.warp === 'cost' ? Math.max(0, +R.warpCost || 0) : 0;
@@ -367,7 +367,8 @@
     box.querySelectorAll('[data-w]').forEach(b => { b.classList.toggle('on', b.dataset.w === R.warp); b.setAttribute('aria-pressed', String(b.dataset.w === R.warp)); });
     $('rwc').value = R.warpCost; $('rwcost').style.display = R.warp === 'cost' ? '' : 'none';
     const nw = warps(W.layers.indexOf(M.layer)).length;
-    $('rwnote').textContent = R.warp === 'walk' ? '' : nw ? `warps to the ${nw} shrines/lightroots you've finished on the ${LN(M.layer)}` : `no finished shrines or lightroots on the ${LN(M.layer)} to warp to`;
+    const kinds = [...new Set((W.warps || []).filter(w => w[2] === W.layers.indexOf(M.layer)).map(w => w[5] + 's'))].join(', ');
+    $('rwnote').textContent = R.warp === 'walk' ? '' : nw ? `uses the ${nw} of ${warpTotal(W.layers.indexOf(M.layer))} warp points your save has unlocked on the ${LN(M.layer)} (${kinds})` : `nothing unlocked to warp to on the ${LN(M.layer)} yet`;
     $('rstartlbl').textContent = R.start ? `start set on the ${LN(W.layers[R.start.l])}` : 'starts from the middle of the view';
     $('rlayer').textContent = 'on the ' + LN(M.layer);
   }

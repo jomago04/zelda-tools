@@ -32,6 +32,40 @@ PAGE = """<!DOCTYPE html>
 </body></html>"""
 
 
+def warp_points(game, cat, sav, w, layers, spot):
+    """Every place you can warp to, and whether your save has it unlocked: [x, z, layer index, name, unlocked, type].
+    BotW: a shrine is unlocked once you've entered it (Enter_/Clear_DungeonNNN), a tower once activated (MapTower_NN).
+    TotK: a shrine once its state is Open/Enter/Clear (DungeonState.DungeonNNN), a lightroot once lit (Open),
+    a Skyview Tower once its launch cannon is open (IsOpenCannon.TowerNN)."""
+    out = []
+    li = lambda name: layers.index(name) if name in layers else 0
+    if game == 'botw':
+        from botw_inv import save_flags
+        from botw_track import crc
+        by = save_flags(sav)
+        on = lambda f: bool((by.get(crc(f)) or [0])[0])
+        for x in cat['categories'].get('Shrines', []):
+            sp = spot(x)
+            mid = x['flag'].removeprefix('Clear_')
+            if sp:
+                out.append([sp[0], sp[1], li(sp[2]), x['name'], int(on(x['flag']) or on('Enter_' + mid)), 'shrine'])
+        for t in w.get('towers', []):
+            out.append([t[0], t[1], li(t[2]), t[4], int(on('MapTower_' + t[3][5:])), 'tower'])
+    else:
+        import totk_track as tt
+        st, _ = tt.read_save(sav)
+        open_states = {tt.mm3('Open'), tt.mm3('Enter'), tt.mm3('Clear')}
+        for c, kind in (('Shrines', 'shrine'), ('Lightroots', 'lightroot')):
+            for x in cat['categories'].get(c, []):
+                sp = spot(x)
+                if sp:
+                    v = st.get(int(x['flag'].split(':', 1)[1]), 0)
+                    out.append([sp[0], sp[1], li(sp[2]), x['name'], int(v in open_states), kind])
+        for t in w.get('towers', []):
+            out.append([t[0], t[1], li(t[2]), t[4], int(bool(st.get(tt.mm3('IsOpenCannon.' + t[3]), 0))), 'tower'])
+    return out
+
+
 def make(game, cfg):
     import world_index
     from report import spot
@@ -68,7 +102,8 @@ def make(game, cfg):
         if located:
             cats.append({'name': c, 'icon': pics['cat'].get(c) or '', 'total': located,
                          'done': sum(1 for i in items if i[3] == ci and i[5])})
-    wm = {'game': game, 'title': title, 'layers': layers if game == 'totk' else ['surface'],
+    wm_warps = warp_points(game, cat, sav, w, layers, spot)
+    wm = {'game': game, 'title': title, 'warps': wm_warps, 'layers': layers if game == 'totk' else ['surface'],
           'progress': {'cats': cats, 'items': items}, 'world': f'world/{game}.json?v={int(w["built"])}',
           'saved': time.strftime('%b %d, %I:%M %p', time.localtime(sav.stat().st_mtime)) if sav else ''}
     v = max(int(f.stat().st_mtime) for f in (HERE / 'web').rglob('*.*'))
