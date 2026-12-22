@@ -415,7 +415,7 @@ def build_page(p, sav):
            '.setgrid>section{margin:0}.setgrid>section:not(.closed){grid-column:1/-1}'
            '.setgrid>section.closed>h2{flex-direction:column;gap:8px;height:100%;box-sizing:border-box}'
            '.setgrid>section.closed>h2 .sr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
-           '.setgrid>section.picked{box-shadow:inset 0 0 0 1px var(--gold)}'
+           '.setgrid>section.picked{box-shadow:inset 0 0 0 1px var(--gold)}.sd .sp{display:block;line-height:1.5}'
            '.setadd,.pcadd{background:#232a2e;border:1px solid var(--line);color:var(--dim);border-radius:10px;padding:1px 9px;font:inherit;font-size:12px;cursor:pointer;margin-left:auto}'
            '.pcadd{margin-left:8px}.setadd.on,.pcadd.on{background:#33301f;border-color:var(--gold);color:var(--gold)}'
            '#pclearwrap{display:none}body.haspick #pclearwrap{display:flex}'
@@ -525,11 +525,9 @@ def build_page(p, sav):
             st_ = (' <b class="stars">' + '&#9733;' * pc['stars'] + '<i>' + '&#9733;' * (pc['max'] - pc['stars']) + '</i></b>'
                    if pc['max'] else ' (can\'t upgrade)')
             bits.append(f'{e(pc["part"] or pc["name"])}{st_}')
-        effects = sorted({pc['effect'] for pc in pcs if pc['effect']})
         nready = sum(1 for pc in own if can(pc['next']))
-        summary = ' &middot; '.join(bits) if bits else 'none owned yet'
-        if effects:
-            summary += ' &middot; ' + e(', '.join(effects))
+        # one line per piece you own; the effect stays in the open view (each piece's row)
+        summary = ''.join(f'<span class="sp">{b}</span>' for b in bits) if bits else 'none owned yet'
         tags = ''
         if nready:
             tags += f'<span class="badge ready">{nready} ready</span>'
