@@ -144,7 +144,7 @@ def build(game, sav):
                 'def': r.get('EquipmentPerformance', 0), 'def_max': armor[ch[-1]].get('EquipmentPerformance', 0),
                 'effect': EFFECTS.get(r.get('ArmorEffectType'), r.get('ArmorEffectType') or ''),
                 'next': steps[0] if steps else None, 'rest': [st for st in steps if st],
-                'series': series.get(a) or series.get(ch[0]) or '?', 'base': ch[0].removesuffix('_B')}
+                'series': series.get(a) or series.get(ch[0]) or '?', 'base': ch[0].removesuffix('_B'), 'chain': ch}
 
     owned = [piece(a, True) for a in owned_ids]
     owned_bases = {pc['base'] for pc in owned}
@@ -382,6 +382,30 @@ def stars(n, mx):
 
 def build_page(p, sav):
     have, mname, pics = p['have'], p['mat_names'], p['pics']
+    gtag = 'botw' if str(p.get('title', '')).startswith('BotW') else 'totk'
+    # where to get the pieces you don't have: shops and chests from the game files, else Zelda Wiki
+    try:
+        import armor_where
+        wsrc = armor_where.sources(gtag, {pc['id']: pc.get('chain') or [pc['id']] for st in p['sets'] for pc in st['pieces'] if not pc['owned']})
+    except Exception:  # noqa: BLE001
+        wsrc = {}
+
+    def where_html(pc):
+        import links
+        out = []
+        for s in wsrc.get(pc['id'], []):
+            at = f' data-x="{s["x"]:.1f}" data-z="{s["z"]:.1f}" data-l="{s["l"]}"' if s['x'] is not None else ''
+            go = f' <a href="#" class="goto"{at}>on Map</a>' if at else ''
+            if s['t'] == 'shop':
+                txt = f'Sold by {e(s["who"])}' + (f' in {e(s["place"])}' if s['place'] else '') + (f' &middot; {s["price"]} rupees' if s['price'] else '')
+            elif s['t'] == 'chest':
+                txt = 'In a chest' + (f' near {e(s["place"])}' if s['place'] else '')
+            else:
+                txt = 'Lying' + (f' near {e(s["place"])}' if s['place'] else ' out in the world')
+            out.append(f'<div>{txt}{go}</div>')
+        if not out:
+            out.append(f'<div>A quest, boss or event reward: <a target="_blank" href="{e(links.wiki(pc["name"]))}">how to get it</a></div>')
+        return '<div class="wh">' + ''.join(out) + '</div>'
     img = lambda a, cls='': f'<img class="{cls}" src="{pics[a]}" alt="" loading="lazy">' if a and a in pics else ''
 
     def chip(a, n):
@@ -471,7 +495,7 @@ def build_page(p, sav):
     css = ('section.list .listbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}'
            'section.list .listbar .grow{flex:1}section.list table{table-layout:fixed}'
            '.kgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;margin-top:8px}.kc{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:0 8px;background:#1b2024;border:1px solid var(--line);border-left:3px solid var(--short);border-radius:7px;padding:5px 8px}'
-           '.kc.spare{border-left-color:var(--good)}.kc .ki{width:26px;height:26px;grid-row:span 2}.kc .kn{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kc .kq{font-size:12px;color:var(--dim)}.kc .kq b{color:var(--text)}'
+           '.wh{font-size:12px;color:#b9c3c8;margin-top:3px}.wh a{color:var(--gold);text-decoration:none}.wh a:hover{text-decoration:underline}.kc.spare{border-left-color:var(--good)}.kc .ki{width:26px;height:26px;grid-row:span 2}.kc .kn{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kc .kq{font-size:12px;color:var(--dim)}.kc .kq b{color:var(--text)}'
            'section.list td{vertical-align:middle}section.list tr.desc td{padding:2px 8px 8px;border-bottom:1px solid var(--line)}'
            '.pbar{height:7px;background:#283036;border-radius:4px;overflow:hidden}.pbar b{display:block;height:100%}'
            '.pbar b.sh{background:var(--short)}.pbar b.ok{background:var(--good)}'
@@ -511,8 +535,8 @@ def build_page(p, sav):
             '<script>const SHOP=' + json.dumps(data).replace('</', '<\\/') + ';'
             f'window.ZTGAME={json.dumps("botw" if str(p.get("title", "")).startswith("BotW") else "totk")};'
             # "where?" on a material: ask the app to search the Map for it (where it grows, and who drops it)
-            "document.addEventListener('click',ev=>{const a=ev.target.closest('a.where,a.routeshort');if(!a)return;ev.preventDefault();"
-            "const g=a.dataset.r?{route:a.dataset.r}:{q:a.dataset.q};if(window.parent!==window)window.parent.postMessage({type:'zt-open',game:ZTGAME,tab:'map',goto:g},'*');"
+            "document.addEventListener('click',ev=>{const a=ev.target.closest('a.where,a.routeshort,a.goto');if(!a)return;ev.preventDefault();ev.stopPropagation();"
+            "const g=a.dataset.r?{route:a.dataset.r}:a.dataset.q?{q:a.dataset.q}:{x:a.dataset.x,z:a.dataset.z,l:a.dataset.l};if(window.parent!==window)window.parent.postMessage({type:'zt-open',game:ZTGAME,tab:'map',goto:g},'*');"
             "else location.href=ZTGAME+'-map.html#'+new URLSearchParams(g)});"
             '</script>')  # goes last, after the sets
 
@@ -542,7 +566,7 @@ def build_page(p, sav):
             pic = f'<img class="pi" src="{pc["icon"]}" alt="" loading="lazy">' if pc.get('icon') else '<span class="pi"></span>'
             add = f'<button class="pcadd" data-id="{e(pc["id"])}" title="add this piece to the shopping list">+ list</button>' if pc['max'] else ''
             rows.append(f'<tr class="{cls.strip()}"><td><div class="pc">{pic}<div><span class="n">{e(pc["name"])}</span>{badge}{add}'
-                        f'<div class="d">{e(pc["part"])}{eff}</div></div></div></td>'
+                        f'<div class="d">{e(pc["part"])}{eff}</div>' + ('' if pc['owned'] else where_html(pc)) + '</div></div></td>'
                         f'<td>{stars(pc["stars"], pc["max"])}</td>'
                         f'<td class="num">{pc["def"]}<span class="d"> / {pc["def_max"]}</span></td>'
                         f'<td class="c-next">{nxt}</td></tr>')

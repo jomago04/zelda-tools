@@ -234,7 +234,7 @@ def build(game, sav):
                 'def': r.get('armorDefenceAddLevel', 0), 'def_max': armor[ch[-1]].get('armorDefenceAddLevel', 0),
                 'effect': EFFECTS.get(r.get('armorEffectEffectType'), '') if r.get('armorEffectEffectType') != 'None' else '',
                 'next': steps[0] if steps else None, 'rest': [s for s in steps if s],
-                'series': series_of(a, r), 'base': ch[0]}
+                'series': series_of(a, r), 'base': ch[0], 'chain': ch}
 
     owned = [piece(a, True) for a in owned_ids]
     bases = {pc['base'] for pc in owned}
