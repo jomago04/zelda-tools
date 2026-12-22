@@ -75,8 +75,13 @@ q.oninput=()=>{const words=q.value.toLowerCase().split(' ').filter(Boolean);docu
   c.classList.toggle('nomatch',words.length>0&&!n);c.querySelector('.hits').textContent=n+' match'+(n===1?'':'es')});
  if(window.mapSync)mapSync()};
 document.querySelectorAll('#hidedone button').forEach(b=>b.addEventListener('click',()=>window.mapSync&&mapSync()));
+// "on Map": ask the app to show this spot on the Map tab (or open the map page directly outside the app)
+document.addEventListener('click',ev=>{const a=ev.target.closest('a.onmap');if(!a)return;ev.preventDefault();ev.stopPropagation();
+ const g={x:a.dataset.x,z:a.dataset.z,l:a.dataset.l};
+ if(window.parent!==window)window.parent.postMessage({type:'zt-open',game:(window.MAP||{}).game,tab:'map',goto:g},'*');
+ else location.href=(window.MAP||{}).game+'-map.html#'+new URLSearchParams(g)});
 </script>
-<script>window.MAP=%(map)s;</script><script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/progress-map.js?v=%(v)s"></script>
+<script>window.MAP=%(map)s;</script><script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/zt-tiles.js?v=%(v)s"></script><script src="web/progress-map.js?v=%(v)s"></script>
 </body></html>"""
 
 
@@ -119,8 +124,10 @@ def write(out, title, cat, done, save_path, order, map_url=None, extra='', pics=
             where = f'<span class="w">{e(x["where"])}</span>' if x.get('where') else ''
             search = f'{x["name"]} {x.get("where") or ""}'.lower()
             ic = pics['item'].get(x['flag'])
-            body = (f'<span class="n">{e(x["name"])}</span>{where}' + (f'<span class="lk">{links}</span>' if links else ''))
             sp = spot(x) if map_ok else None
+            if sp:  # open this spot on the Map tab (inside the app); objmap stays as the outside link
+                links = f'<a href="#" class="onmap" data-x="{sp[0]:.1f}" data-z="{sp[1]:.1f}" data-l="{sp[2]}">on Map</a>' + links
+            body = (f'<span class="n">{e(x["name"])}</span>{where}' + (f'<span class="lk">{links}</span>' if links else ''))
             loc = f' data-x="{sp[0]:.1f}" data-z="{sp[1]:.1f}" data-l="{sp[2]}"' if sp else ''
             located += bool(sp)
             its.append(f'<div class="it{" done" if ok else ""}{" pic" if ic else ""}" data-s="{e(search)}"{loc}>'

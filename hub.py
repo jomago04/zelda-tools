@@ -19,12 +19,14 @@ if PY.name.lower() == 'pythonw.exe' and (PY.parent / 'python.exe').exists():
 GAMES = {
     'totk': {'title': 'Tears of the Kingdom', 'saves': ('profile/save', 'progress.sav'), 'tabs': [
         ('progress', 'Progress', 'totk-progress.html', ['progress.py', 'totk', '--no-open']),
+        ('map', 'Map', 'totk-map.html', ['worldmap.py', 'totk', '--no-open']),
         ('fuse', 'Fuse planner', 'totk-fuse.html', ['fuse.py', '--no-open']),
         ('armor', 'Armor upgrades', 'totk-armor.html', ['armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-totk.html', ['export.py', 'totk', '--no-open']),
     ]},
     'botw': {'title': 'Breath of the Wild', 'saves': ('save', 'game_data.sav'), 'tabs': [
         ('progress', 'Progress', 'botw-progress.html', ['progress.py', 'botw', '--no-open']),
+        ('map', 'Map', 'botw-map.html', ['worldmap.py', 'botw', '--no-open']),
         ('armor', 'Armor upgrades', 'botw-armor.html', ['botw_armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-botw.html', ['export.py', 'botw', '--no-open']),
     ]},
@@ -255,6 +257,15 @@ Object.entries(LAYOUTS).forEach(([m,L])=>{const b=document.createElement('button
  const g=document.createElement('span');g.className='lay';g.style.gridTemplateAreas=L.grid;g.style.gridTemplateColumns='repeat('+cols[0].length+',1fr)';
  'abcd'.slice(0,n).split('').forEach(a=>{const c=document.createElement('i');c.style.gridArea=a;g.appendChild(c)});
  b.appendChild(g);b.onclick=()=>{S.mode=m;save();layout()};$('layouts').appendChild(b)});
+// links between tabs: a page asks to open the Map (or any tab) at a spot; use a pane already showing it, else the pane that asked
+window.addEventListener('message',e=>{const m=e.data;if(!m||m.type!=='zt-open'||!GAMES[m.game]||!GAMES[m.game].tabs.some(x=>x[0]===m.tab))return;
+ const n=count(LAYOUTS[S.mode].tree);let i=S.panes.slice(0,n).findIndex(p=>p.g===m.game&&p.t===m.tab);
+ if(i<0)i=Math.max(0,panes.findIndex(P=>P&&P.iframe&&P.iframe.contentWindow===e.source));
+ const p=S.panes[i],same=p.g===m.game&&p.t===m.tab&&panes[i]&&panes[i].iframe;
+ if(!same){p.g=m.game;p.t=m.tab;save();layout()}
+ const f=panes[i]&&panes[i].iframe;if(!f)return;
+ const send=()=>{try{f.contentWindow.postMessage(Object.assign({type:'zt-goto'},m.goto||{}),'*')}catch(x){}};
+ if(same)send();else f.addEventListener('load',()=>setTimeout(send,400),{once:true})});
 poll().then(()=>{layout();openGames().forEach(g=>{if(!st[g]||!st[g].built_at)refresh(g)})});
 setInterval(poll,3000);
 </script></body></html>
@@ -301,6 +312,12 @@ class Handler(BaseHTTPRequestHandler):
             if t:
                 return self.send(200, t.read_bytes(), 'image/png', 'max-age=86400')
             return self.send(404, 'no tile', 'text/plain')
+        if u.path.startswith('/p/world/'):  # the Map tab's world data (world_index.py builds it when the map page is built)
+            name = Path(u.path).name
+            p = HERE / 'world-cache' / name
+            if name.removesuffix('.json') in games and p.exists():
+                return self.send(200, p.read_bytes(), 'application/json', 'no-cache')
+            return self.send(404, 'not built yet', 'text/plain')
         if u.path.startswith('/p/web/'):  # bundled front-end libraries (Leaflet)
             p = (HERE / 'web').joinpath(*Path(u.path).parts[3:])
             kinds = {'.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png'}

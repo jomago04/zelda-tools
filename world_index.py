@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 CACHE = HERE / 'world-cache'
-VERSION = 1
+VERSION = 2
 
 # what we keep, by actor name; anything else is kept only when the game gives it an English name (minus scenery)
 KINDS = [  # (kind, test on the actor name)
@@ -103,9 +103,11 @@ def _totk(folder):
                 continue
             seen.add(h)
             extra = {}
-            for dk, dv in dyn.items():  # a chest's contents, an enemy's dropped item
+            for dk, dv in dyn.items():  # a chest's contents, an enemy's dropped item (an actor name, not a table tag)
                 if 'Drop' in dk and isinstance(dv, str) and dv:
-                    extra['drop'] = dv.split('/')[-1].split('.')[0]
+                    a2 = dv.split('/')[-1].split('.')[0]
+                    if re.match(r'^[A-Z][A-Za-z]*_[A-Za-z0-9_]+$', a2):
+                        extra['drop'] = a2
             objs.append((act, k, round(x, 1), round(y, 1), round(z, 1), layer, extra))
 
     for p, layer in tops:
@@ -290,7 +292,7 @@ def build(game, folder):
         'objects': [[o[2], o[4], o[3], layers.index(o[5]), ai[o[0]], o[6] or 0] for o in objs],
         'places': places,
         'drops': drops,
-        'item_names': {k: v for k, v in names.items() if k.startswith(('Item_', 'Weapon_', 'Armor_', 'Obj_'))},
+        'item_names': {},  # filled below: names of everything that can drop or sit in a chest
     }
     kind_of_actor = {}
     for o in objs:
@@ -306,6 +308,9 @@ def build(game, folder):
                 return names['_'.join(parts)]
         return FALLBACK_NAMES.get(re.sub(r'_[A-Z]?_?\d+$', '', a), '')
     data['actors'] = [[a, name_for(a), kind_of_actor[a]] for a in actors]
+    wanted = {it[0] for tabs in drops.values() for rolls in tabs.values() for r in rolls for it in r['items']}
+    wanted |= {o[6]['drop'] for o in objs if o[6] and o[6].get('drop')}
+    data['item_names'] = {a: name_for(a) for a in sorted(wanted) if name_for(a)}
     data['seconds'] = round(time.time() - t, 1)
     return data
 

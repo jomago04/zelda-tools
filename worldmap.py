@@ -1,0 +1,89 @@
+"""The Map tab: one map per game with your progress, every useful placed object, place names, search, and links in from
+the other tabs. The world data comes from world_index.py (your own game files, cached); this writes <game>-map.html.
+usage: python -I worldmap.py botw|totk [--no-open]
+"""
+import html, json, sys, time, webbrowser
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+
+PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>%(title)s map</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="web/leaflet/leaflet.css?v=%(v)s"><link rel="stylesheet" href="web/worldmap.css?v=%(v)s">
+</head><body>
+<div id="wm">
+ <aside id="side" aria-label="Map controls">
+  <div class="sidehead"><b>%(title)s</b><button type="button" id="collapse" title="Hide this panel" aria-label="Hide panel">&lsaquo;</button></div>
+  <input type="search" id="find" placeholder="Search anything: Silent Princess, Hinox, a shrine..." autocomplete="off" aria-label="Search the map">
+  <div id="results" class="results" role="listbox"></div>
+  <div id="layerseg" class="seg wide" role="group" aria-label="Map layer"></div>
+  <section><h3>Your progress <label class="mini"><input type="checkbox" id="showdone"> finished</label></h3><div id="progress" class="groups"></div></section>
+  <section><h3>Everything in the world</h3><div id="world" class="groups"></div></section>
+  <section><h3>Map</h3><label class="row"><input type="checkbox" id="places" checked> Place names</label></section>
+  <div class="foot" id="foot"></div>
+ </aside>
+ <button type="button" id="expand" title="Show the panel" aria-label="Show panel">&rsaquo;</button>
+ <div id="map" role="application" aria-label="Map"></div>
+</div>
+<script>window.WM=%(wm)s;</script>
+<script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/zt-tiles.js?v=%(v)s"></script><script src="web/worldmap.js?v=%(v)s"></script>
+</body></html>"""
+
+
+def make(game, cfg):
+    import world_index
+    from report import spot
+    folder = Path(cfg[game])
+    w = world_index.get(game)  # builds or reuses world-cache/<game>.json
+    if game == 'botw':
+        import botw_track as t
+        title = 'Breath of the Wild'
+    else:
+        import totk_track as t
+        title = 'Tears of the Kingdom'
+    cat = t.catalog(folder, HERE / f'catalog-{game}.json')
+    sav = t.newest_save(folder)
+    done = t.check(cat, sav)
+    try:
+        from progress_icons import progress_icons
+        pics = progress_icons(game, folder, cat)
+    except Exception:  # noqa: BLE001
+        pics = {'cat': {}, 'item': {}}
+    layers = w['layers']
+    cats, items = [], []
+    names = [c for c in t.ORDER if c in cat['categories']] + [c for c in cat['categories'] if c not in t.ORDER]
+    for c in names:
+        its = cat['categories'][c]
+        located = 0
+        ci = len(cats)
+        for x in its:
+            sp = spot(x)
+            if not sp:
+                continue
+            located += 1
+            items.append([sp[0], sp[1], layers.index(sp[2]) if sp[2] in layers else 0, ci, x['name'],
+                          1 if done.get(x['flag'], False) else 0, x.get('where') or '', x.get('guide') or ''])
+        if located:
+            cats.append({'name': c, 'icon': pics['cat'].get(c) or '', 'total': located,
+                         'done': sum(1 for i in items if i[3] == ci and i[5])})
+    wm = {'game': game, 'title': title, 'layers': layers if game == 'totk' else ['surface'],
+          'progress': {'cats': cats, 'items': items}, 'world': f'world/{game}.json?v={int(w["built"])}',
+          'saved': time.strftime('%b %d, %I:%M %p', time.localtime(sav.stat().st_mtime)) if sav else ''}
+    v = max(int(f.stat().st_mtime) for f in (HERE / 'web').rglob('*.*'))
+    out = HERE / f'{game}-map.html'
+    out.write_text(PAGE % {'title': html.escape(title), 'v': v, 'wm': json.dumps(wm, separators=(',', ':')).replace('</', '<\\/')},
+                   encoding='utf-8')
+    return out, w
+
+
+if __name__ == '__main__':
+    game = (sys.argv[1] if len(sys.argv) > 1 else 'totk').lower()
+    cfg = json.loads((HERE / 'config.json').read_text())
+    if game not in cfg:
+        raise SystemExit(f'{game} is not set up. Run setup.py.')
+    out, w = make(game, cfg)
+    print(f"{len(w['objects'])} objects, {len(w['places'])} places\n{out}")
+    if '--no-open' not in sys.argv:
+        webbrowser.open(out.as_uri())

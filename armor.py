@@ -303,7 +303,7 @@ function render(){const v=document.body.dataset.scope;if(!v)return;const ps=pool
  const short=rows.filter(([m,n])=>have(m)<n).length;
  if(price)h+=row('<span class="rupee">&#9670;</span><span>Rupees</span>',SHOP.rupees,price,'money');
  if(rows.length&&!short)h+='<div class="note allset">You have everything for this. &#10003;</div>';
- h+=rows.map(([m,n])=>{const [nm,,ic]=SHOP.mats[m];return row((ic?`<img src="${ic}" alt="">`:'')+`<span title="${esc(nm)}">${esc(nm)}</span>`,have(m),n)}).join('');
+ h+=rows.map(([m,n])=>{const [nm,,ic]=SHOP.mats[m];return row((ic?`<img src="${ic}" alt="">`:'')+`<span title="${esc(nm)}">${esc(nm)}</span><a href="#" class="where" data-q="${esc(nm)}" title="Show where to find it on the Map">where?</a>`,have(m),n)}).join('');
  if(!rows.length&&!price)h+='<div class="note d">Nothing here: '+(ps.length?'these pieces are already past this.':'no pieces match.')+'</div>';
  document.getElementById('listbody').innerHTML=h;
  document.getElementById('listsum').innerHTML=`<b class="${short?'lsh':'lok'}">${short} short</b> &middot; ${rows.length-short} covered`+(price?` &middot; ${price} rupees`:'')+(PICK.size?` &middot; ${ps.length} picked`:'');
@@ -440,6 +440,7 @@ def build_page(p, sav):
            '.pill.sh{background:#3a2a22;color:var(--short)}.pill.ok{background:#1f3324;color:var(--good)}'
            '#listdesc{margin:0 0 8px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}'
            '.card{background:#1b2024;border:1px solid var(--line);border-left:3px solid var(--short);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}'
+           '.card a.where{margin-left:auto;flex:none;font-size:11px;font-weight:normal;color:var(--gold);text-decoration:none;opacity:.8}.card a.where:hover{opacity:1;text-decoration:underline}'
            '.card .ct{display:flex;align-items:center;gap:8px;font-weight:600;min-width:0}.card .ct span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
            '.card .ct img,.card .ct .rupee{width:30px;height:30px;flex:none}.card .cn{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim)}'
            '.card .cn b{color:var(--text);font-size:15px}.card.okrow{border-left-color:var(--good);opacity:.65}.card.okrow:not(.money){display:none}body.show-ok .card.okrow{display:flex}'
@@ -465,7 +466,13 @@ def build_page(p, sav):
             '<span class="grow"></span><div class="seg" id="showok"><button>Show what you already have</button></div></div>'
             '<div class="chips2" id="pchips"></div>'
             '<div class="d" id="listdesc"></div><div class="cards" id="listbody"></div></div></section>'
-            '<script>const SHOP=' + json.dumps(data).replace('</', '<\\/') + ';</script>')  # goes last, after the sets
+            '<script>const SHOP=' + json.dumps(data).replace('</', '<\\/') + ';'
+            f'window.ZTGAME={json.dumps("botw" if str(p.get("title", "")).startswith("BotW") else "totk")};'
+            # "where?" on a material: ask the app to search the Map for it (where it grows, and who drops it)
+            "document.addEventListener('click',ev=>{const a=ev.target.closest('a.where');if(!a)return;ev.preventDefault();"
+            "const g={q:a.dataset.q};if(window.parent!==window)window.parent.postMessage({type:'zt-open',game:ZTGAME,tab:'map',goto:g},'*');"
+            "else location.href=ZTGAME+'-map.html#'+new URLSearchParams(g)});"
+            '</script>')  # goes last, after the sets
 
     for st in p['sets']:
         pcs = st['pieces']
