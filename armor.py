@@ -416,6 +416,7 @@ def build_page(p, sav):
            '.setgrid>section.closed>h2{flex-direction:column;gap:8px;height:100%;box-sizing:border-box}'
            '.setgrid>section.closed>h2 .sr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
            '.setgrid>section.picked{box-shadow:inset 0 0 0 1px var(--gold)}.sd .sp{display:block;line-height:1.5}'
+           '.shead{display:flex;align-items:center;gap:6px}.setgrid>section.closed .sh{align-items:flex-start}.setgrid>section.closed .sd{margin-top:0}'
            '.setadd,.pcadd{background:#232a2e;border:1px solid var(--line);color:var(--dim);border-radius:10px;padding:1px 9px;font:inherit;font-size:12px;cursor:pointer;margin-left:auto}'
            '.pcadd{margin-left:8px}.setadd.on,.pcadd.on{background:#33301f;border-color:var(--gold);color:var(--gold)}'
            '#pclearwrap{display:none}body.haspick #pclearwrap{display:flex}'
@@ -537,8 +538,8 @@ def build_page(p, sav):
             tags += '<span class="badge no">can\'t upgrade</span>'
         ids = ','.join(pc['id'] for pc in pcs if pc['max'])
         addset = f'<button class="setadd" data-ids="{e(ids)}">+ shopping list</button>' if ids else ''
-        sections.append(f'<section class="{cls}"><h2><span class="sh"><span class="spics">{pics}</span><span>'
-                        f'<span class="sn">{e(st["name"])}</span>{tags}<span class="sd">{summary}</span></span></span>'
+        sections.append(f'<section class="{cls}"><h2><span class="shead"><span class="sn">{e(st["name"])}</span>{tags}</span>'
+                        f'<span class="sh"><span class="spics">{pics}</span><span class="sd">{summary}</span></span>'
                         f'<span class="sr">{len(own)}/{len(pcs)} pieces &middot; '
                         f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i>{addset}</span></h2>'
                         '<div class="body">' + ('<div class="setcols"><span class="d">Show</span><div class="seg"><button data-c="next">Next upgrade</button>'
