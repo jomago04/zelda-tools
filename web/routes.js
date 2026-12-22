@@ -126,7 +126,7 @@
       });
       const inChest = g.type === 'item' ? new Set(Object.entries(world.item_names).filter(([, n]) => n === g.key).map(([a]) => a)) : null;
       world.objects.forEach((o, i) => {
-        if (o[3] !== li || !inArea(o[0], o[1])) return;
+        if (o[3] !== li || !inArea(o[0], o[1]) || (M.gone && M.gone.has(i))) return;
         let v = val[o[4]];
         if (inChest && o[5] && o[5].drop && inChest.has(o[5].drop)) v += 1;
         if (v > 0) give('w', i, o[0], o[1], gi, v);
@@ -143,7 +143,16 @@
   }
   const warpTotal = li => (W.warps || []).filter(w => w[2] === li).length;
   // travel between two spots: walk, or warp to the warp point nearest the next spot and walk from there
+  const grids = {};  // layer -> wall grid, once loaded (TotK Depths)
+  async function needWalls(li) {
+    const ln = W.layers[li];
+    if (!window.ZTWALLS || !ZTWALLS.has(W.game, ln) || grids[ln] !== undefined) return;
+    grids[ln] = await ZTWALLS.load(W.game, ln);
+  }
+  if (window.ZTWALLS) W.layers.forEach((ln, li) => { if (ZTWALLS.has(W.game, ln)) needWalls(li); });
   function traveller(li) {
+    const G = grids[W.layers[li]];
+    if (G) return wallTraveller(li, G);
     const on = R.warp !== 'walk', ws = on ? warps(li) : [], fee = R.warp === 'cost' ? Math.max(0, +R.warpCost || 0) : 0;
     const near = new WeakMap();
     const nearest = b => {
@@ -163,7 +172,38 @@
       const n = nearest(b);
       return fee + n.d < walk ? {walk: n.d, warp: n.w} : {walk, warp: null};
     };
-    return {cost, how, count: ws.length, on};
+    return {cost, lb: cost, how, count: ws.length, on};
+  }
+  // the same, walking around walls: distances follow the open ground, legs carry the way taken
+  function wallTraveller(li, G) {
+    const on = R.warp !== 'walk', ws = on ? warps(li) : [], fee = R.warp === 'cost' ? Math.max(0, +R.warpCost || 0) : 0;
+    const fields = new WeakMap(), cells = new WeakMap();
+    const cellOf = p => { let c = cells.get(p); if (c === undefined) { c = G.at(p.x, p.z); cells.set(p, c); } return c; };
+    const fieldOf = a => { let f = fields.get(a); if (!f) { const i = cellOf(a); f = i < 0 ? null : G.field([[i, 0, 0]]); fields.set(a, f); } return f; };
+    const wf = ws.length ? G.field(ws.map((w, k) => [G.at(w.x, w.z), 0, k])) : null;
+    const walkD = (a, b) => {
+      const f = fieldOf(a), j = cellOf(b);
+      if (!f || j < 0) return dist(a, b);
+      return Math.max(dist(a, b), f.get(j));
+    };
+    const viaWarp = b => {  // nearest unlocked warp point by walking, and the walk from it
+      if (!wf) return {d: Infinity, w: null};
+      const j = cellOf(b), d = wf.get(j);
+      return d === Infinity ? {d, w: null} : {d: Math.max(d, 0), w: ws[wf.origin(j)]};
+    };
+    const cost = (a, b) => Math.min(walkD(a, b), fee + viaWarp(b).d);
+    const lb = (a, b) => Math.min(dist(a, b), fee + viaWarp(b).d);
+    const how = (a, b) => {
+      const walk = walkD(a, b), v = viaWarp(b);
+      if (v.w && fee + v.d < walk) {
+        const p = wf.path(cellOf(b));
+        return {walk: v.d, warp: v.w, path: p ? [v.w, ...p.slice(1, -1), b] : null};
+      }
+      if (walk === Infinity) return {walk: dist(a, b), warp: null, path: null, blocked: true};
+      const f = fieldOf(a), p = f && cellOf(b) >= 0 ? f.path(cellOf(b)) : null;
+      return {walk, warp: null, path: p ? [a, ...p.slice(1, -1), b] : null};
+    };
+    return {cost, lb, how, count: ws.length, on, walls: true};
   }
   function legsOf(start, stops, loop, T) {
     const legs = [];
@@ -184,13 +224,19 @@
     const max = Math.max(1, R.max | 0);
     while (stops.length < max && left.some(v => v > 1e-6)) {
       let best = null, bs = 0;
+      const opts = [];
       for (let k = 0; k < cands.length; k++) {
         if (used.has(k)) continue;
         const c = cands[k];
         let gain = 0;
         for (let gi = 0; gi < left.length; gi++) if (left[gi] > 0 && c.y[gi] > 0) gain += Math.min(left[gi], c.y[gi]) / want[gi];
         if (!gain) continue;
-        const s = gain / (T.cost(pos, c) + 40);  // +40: a short detour for a lot beats a tiny step for a little
+        opts.push([gain / (T.lb(pos, c) + 40), gain, k]);  // +40: a short detour for a lot beats a tiny step for a little
+      }
+      opts.sort((a, b) => b[0] - a[0]);
+      for (const [ub, gain, k] of opts) {
+        if (ub <= bs) break;  // nothing further down can beat it, even in a straight line
+        const s = gain / (T.cost(pos, cands[k]) + 40);
         if (s > bs) { bs = s; best = k; }
       }
       if (best == null) break;
@@ -208,9 +254,10 @@
     return {level: myLevel(), layer: W.layers[li], start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps,
       warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g})), met, cost: L_.walk + fee * L_.warps};
   }
-  function build() {
+  async function build() {
     if (!world || !R.goals.length) return;
     const li = W.layers.indexOf(M.layer);
+    await needWalls(li);
     const cands = candidates(li);
     const c0 = map.getCenter();
     const start = R.start && R.start.l === li ? {x: R.start.x, z: R.start.z} : {x: c0.lng, z: c0.lat};
@@ -220,8 +267,9 @@
   }
   // the best place in the whole game for these goals: try the busiest spots on every layer as starts, keep the shortest route
   // that gets everything (or the most of it). The other layers stay one click away.
-  function best(pick) {
+  async function best(pick) {
     if (!world || !R.goals.length) return;
+    for (let li = 0; li < W.layers.length; li++) await needWalls(li);
     const area = R.area; R.area = 'all';
     const per = [];
     W.layers.forEach((ln, li) => {
@@ -248,13 +296,13 @@
       let top = null;
       seeds.forEach(sd => {
         const r = plan(li, {x: sd.x, z: sd.z}, cands, false);
-        if (!top || r.met > top.met + 1e-6 || (Math.abs(r.met - top.met) < 1e-6 && r.cost < top.cost)) top = r;
+        if (!top || r.met > top.met + 0.01 || (Math.abs(r.met - top.met) <= 0.01 && r.cost < top.cost)) top = r;
       });
       if (top) per.push(plan(li, top.start, cands));  // untangle the winner
     });
     R.area = area;
     if (!per.length) { route = {stops: []}; out(); return; }
-    per.sort((a, b) => (b.met - a.met) || (a.cost - b.cost));
+    per.sort((a, b) => (Math.abs(b.met - a.met) > 0.01 ? b.met - a.met : a.cost - b.cost));  // all of it first, then shortest
     const chosen = pick != null ? per.find(r => r.layer === pick) || per[0] : per[0];
     chosen.alts = per.map(r => ({layer: r.layer, dist: r.dist, warps: r.warps, met: r.met, best: r === per[0]}));
     chosen.bestRun = per;
@@ -266,7 +314,7 @@
   function twoOpt(start, s, loop, T) {
     const n = s.length;
     if (n < 3) return;
-    if (T && T.on && T.count) return twoOptAsym(start, s, loop, T);
+    if (T && (T.walls || (T.on && T.count))) return twoOptAsym(start, s, loop, T);
     const pt = i => i < 0 ? start : i >= n ? (loop ? start : null) : s[i];
     const d = (a, b) => (a && b ? dist(a, b) : 0);
     for (let pass = 0, better = true; better && pass < 30; pass++) {
@@ -318,7 +366,9 @@
   // BotW: killed enemies (and picked plants) come back at the blood moon, so say when that is
   function moonNote() {
     const m = W.moon;
-    if (!m || !m.started || !m.seconds || !route.goals.some(g => g.type !== 'cat')) return '';
+    if (!m || !route.goals.some(g => g.type !== 'cat')) return '';
+    if (W.game === 'totk') return `<div class="rmoon">Skips the ${m.enemies} enemies you've killed and what you've picked since the last blood moon.${m.when ? ' They come back with the next one, ' + esc(m.when) + '.' : ''}</div>`;
+    if (!m.started || !m.seconds) return '';
     const d = s => { const n = Math.round(s / 60); return n >= 60 ? `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, '0')}m` : `${n}m`; };
     return `<div class="rmoon">What you clear on this route comes back at the next blood moon: ${m.tonight ? 'tonight, ' : ''}in ${m.seconds.map(d).join(' or ')} of play.</div>`;
   }
@@ -485,6 +535,10 @@
       ctx.beginPath();
       for (let k = 1; k < seq.length; k++) {
         const leg = route.legs && route.legs[k - 1];
+        if (leg && leg.path && leg.path.length > 1) {
+          leg.path.forEach((p, n) => { const [x, y] = proj(p.x, p.z); if (n) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+          continue;
+        }
         const from = leg && leg.warp ? proj(leg.warp.x, leg.warp.z) : pts[k - 1];
         ctx.moveTo(from[0], from[1]); ctx.lineTo(pts[k][0], pts[k][1]);
       }
@@ -540,7 +594,7 @@
       keep(); optsUi(); $('rstart').textContent = 'Clear start'; M.draw();
     });
   };
-  $('rgo').onclick = () => { build(); frame(); };
+  $('rgo').onclick = async () => { await build(); frame(); };
   $('rbest').onclick = () => best();
   $('rclear').onclick = () => { route = null; out(); M.draw(); };
   let t = null;

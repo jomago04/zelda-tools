@@ -21,7 +21,15 @@ def make(game, cfg):
         cat = t.catalog(folder, HERE / 'catalog-totk.json')
         title, url = 'Tears of the Kingdom', 'https://objmap-totk.zeldamods.org/#/map/z7,{x},{z}{layer}'
     sav = t.newest_save(folder)
-    extra = t.blood_moon_card(sav) if game == 'botw' else ''  # the blood moon timer card (BotW only)
+    if game == 'botw':
+        extra = t.blood_moon_card(sav)  # the blood moon timer card
+    else:
+        extra = ''
+        try:  # TotK has no timer in the save: what you've killed, and an estimate learned from your saves
+            import totk_moon, world_index
+            extra = totk_moon.card(totk_moon.info(sav, world_index.get('totk'), world_index.ids('totk')))
+        except Exception:  # noqa: BLE001
+            pass
     from progress_icons import progress_icons  # pictures from the game files; the page works without them
     pics = progress_icons(game, folder, cat)
     import map_tiles  # the built-in map needs the game's map files; without them the page just has no map

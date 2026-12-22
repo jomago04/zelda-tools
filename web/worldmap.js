@@ -84,12 +84,25 @@
       const r = zoom < 0 ? 1.6 : zoom < 1.5 ? 2.4 : 3.4;
       world.objects.forEach((o, i) => {
         if (o[3] !== li) return;
-        if (!actorOn[o[4]]) return;
+        if (!actorOn[o[4]] || gone.has(i)) return;
         const kind = world.actorKind[o[4]];
         const [cx, cy] = proj(o[0], o[1]);
         if (!vis(cx, cy, 4)) return;
         ctx.fillStyle = KIND[world.kinds[kind]][0];
         ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.fill();
+        drawn.push([cx, cy, 'w', i]);
+      });
+    }
+    // killed since the last blood moon (TotK): a small red x where each one was
+    if (world && S.killed && gone.size) {
+      const kx = zoom < 0 ? 3 : 4.5;
+      ctx.strokeStyle = '#e05a5a'; ctx.lineWidth = 2;
+      gone.forEach(i => {
+        const o = world.objects[i];
+        if (o[3] !== li || world.actors[o[4]][2] !== 'enemy') return;
+        const [cx, cy] = proj(o[0], o[1]);
+        if (!vis(cx, cy, 6)) return;
+        ctx.beginPath(); ctx.moveTo(cx - kx, cy - kx); ctx.lineTo(cx + kx, cy + kx); ctx.moveTo(cx + kx, cy - kx); ctx.lineTo(cx - kx, cy + kx); ctx.stroke();
         drawn.push([cx, cy, 'w', i]);
       });
     }
@@ -293,6 +306,27 @@
   // ---- enemy colors (BotW): a scalable enemy turns into the strongest color of its family whose level your save
   // has reached (kill points x Level2EnemyPower, from the game's LevelSensor). Objects keep the placed actor in [6].
   let scaled = [];  // [object index, placed actor index, likely actor index]
+  // the blood moon: BotW reads the game's timer; TotK has none in the save, so it shows what you've killed and a learned estimate
+  const gone = new Set(W.gone || []);
+  function moonUi() {
+    const m = W.moon;
+    if (!m) return;
+    const sec = document.createElement('section');
+    sec.innerHTML = '<h3>Blood moon</h3>';
+    const d = s => { const n = Math.round(s / 60); return n >= 60 ? `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, '0')}m` : `${n}m`; };
+    const p = document.createElement('div'); p.className = 'moonline';
+    if (W.game === 'botw') p.textContent = m.started ? `Next one ${m.tonight ? 'tonight, ' : ''}in ${m.seconds.map(d).join(' or ')} of play.` : 'Blood moons start after you leave the Great Plateau.';
+    else p.textContent = m.when ? `Next one ${m.when}.` : 'Next one: not known yet. The save has no timer, so the app learns it the first time it sees your killed list empty.';
+    sec.appendChild(p);
+    if (W.game === 'totk') {
+      const row = document.createElement('label'); row.className = 'row';
+      row.title = 'From your save: every enemy killed since the last blood moon. Routes skip them, and anything you already picked up.';
+      row.innerHTML = `<input type="checkbox" id="killed"${S.killed ? ' checked' : ''}><i style="background:#e05a5a"></i><span>Show what you've killed</span><em>${m.enemies}</em>`;
+      sec.appendChild(row);
+      row.querySelector('input').onchange = e => { S.killed = e.target.checked; keep(); draw(); };
+    }
+    $('places').closest('section').after(sec);
+  }
   function setupScaling(d) {
     const sc = d.scaling, lvl = W.scale;
     if (!sc || !lvl) return;
@@ -391,7 +425,7 @@
     refreshOn(); sync();
   }
 
-  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false, hideProgress: () => setCats(false),
+  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false, hideProgress: () => setCats(false), gone,
     get world() { return world; }, get layer() { return current; }, setLayer: l => setLayer(l), draw: () => draw(), describe: (t, i) => describe(t, i), nameOf: a => nameOf(a)};
   // ---- start: the drawing layer goes on last, once every helper above exists
   canvas = new Canvas();
@@ -403,6 +437,7 @@
     world.actorKind = d.actors.map(a => d.kinds.indexOf(a[2]));
     placeOrder = d.places.slice().sort((a, b) => RANK[a[5] || 0] - RANK[b[5] || 0]);
     setupScaling(d);
+    moonUi();
     worldTree(d);
     $('foot').textContent = `${d.objects.length.toLocaleString()} things and ${d.places.length} places, read from your game files`
       + (W.saved ? ` · progress from your save (${W.saved})` : '');

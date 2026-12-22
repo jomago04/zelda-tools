@@ -28,7 +28,7 @@ PAGE = """<!DOCTYPE html>
  <div id="map" role="application" aria-label="Map"></div>
 </div>
 <script>window.WM=%(wm)s;</script>
-<script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/zt-tiles.js?v=%(v)s"></script><script src="web/worldmap.js?v=%(v)s"></script><script src="web/routes.js?v=%(v)s"></script>
+<script src="web/leaflet/leaflet.js?v=%(v)s"></script><script src="web/zt-tiles.js?v=%(v)s"></script><script src="web/worldmap.js?v=%(v)s"></script><script src="web/walls.js?v=%(v)s"></script><script src="web/routes.js?v=%(v)s"></script>
 </body></html>"""
 
 
@@ -130,7 +130,17 @@ def make(game, cfg):
             moon = {'seconds': b['seconds'], 'tonight': b['nights'] == [1], 'started': b['left_plateau']}
         except Exception:
             moon = None
-    wm = {'game': game, 'title': title, 'warps': wm_warps, 'scale': enemy_level(game, sav, w), 'moon': moon, 'layers': layers if game == 'totk' else ['surface'],
+    gone = []
+    if game == 'totk' and sav:
+        try:  # killed and picked since the last blood moon, plus the learned estimate
+            import totk_moon
+            import world_index
+            m = totk_moon.info(sav, w, world_index.ids('totk'))
+            gone = m.pop('gone')
+            moon = {**m, 'when': totk_moon.when(m)}
+        except Exception:  # noqa: BLE001
+            moon = None
+    wm = {'game': game, 'title': title, 'warps': wm_warps, 'scale': enemy_level(game, sav, w), 'moon': moon, 'gone': gone, 'layers': layers if game == 'totk' else ['surface'],
           'progress': {'cats': cats, 'items': items}, 'world': f'world/{game}.json?v={int(w["built"])}',
           'saved': time.strftime('%b %d, %I:%M %p', time.localtime(sav.stat().st_mtime)) if sav else ''}
     v = max(int(f.stat().st_mtime) for f in (HERE / 'web').rglob('*.*'))

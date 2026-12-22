@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 CACHE = HERE / 'world-cache'
-VERSION = 9
+VERSION = 10
 
 # what we keep, by actor name; anything else is kept only when the game gives it an English name (minus scenery)
 KINDS = [  # (kind, test on the actor name)
@@ -134,7 +134,7 @@ def _totk(folder):
                         extra['drop'] = a2
             if dyn.get('IsLevelSensorTarget'):  # this enemy changes color as you progress
                 extra['lsm'] = 1
-            objs.append((act, k, round(x, 1), round(y, 1), round(z, 1), layer, extra))
+            objs.append((act, k, round(x, 1), round(y, 1), round(z, 1), layer, extra, h))
 
     for p, layer in tops:
         walk(p, layer, (0, 0, 0))
@@ -265,7 +265,7 @@ def _botw(folder):
                         extra['rank'] = prm.get('SharpWeaponJudgeType')
                     if prm.get('LevelSensorMode'):  # 0 or missing: this enemy never changes color
                         extra['lsm'] = prm['LevelSensorMode']
-                    objs.append((act, k, round(t[0], 1), round(t[1], 1), round(t[2], 1), 'surface', extra))
+                    objs.append((act, k, round(t[0], 1), round(t[1], 1), round(t[2], 1), 'surface', extra, h))
 
     places = []
     d = load('Map/MainField/Static.smubin') or {}
@@ -385,6 +385,7 @@ def build(game, folder):
         'scaling': scaling,
         'item_names': {},  # filled below: names of everything that can drop or sit in a chest
     }
+    hashes = [o[7] or 0 for o in objs]  # each object's id in the save; kept beside the index, not sent to the page
     kind_of_actor = {a: 'enemy' for a in extra_enemies}
     for o in objs:
         kind_of_actor.setdefault(o[0], o[1])
@@ -403,6 +404,7 @@ def build(game, folder):
     wanted |= {o[6]['drop'] for o in objs if o[6] and o[6].get('drop')}
     data['item_names'] = {a: name_for(a) for a in sorted(wanted) if name_for(a)}
     data['seconds'] = round(time.time() - t, 1)
+    data['_hashes'] = hashes
     return data
 
 
@@ -422,10 +424,21 @@ def get(game, rebuild=False):
     d = build(game, folder)
     d['stamp'] = stamp
     CACHE.mkdir(exist_ok=True)
+    (CACHE / f'{game}-ids.json').write_text(json.dumps({'stamp': stamp, 'ids': d.pop('_hashes')}, separators=(',', ':')), encoding='utf-8')
     tmp = path.with_suffix('.tmp')
     tmp.write_text(json.dumps(d, separators=(',', ':')), encoding='utf-8')
     tmp.replace(path)
     return d
+
+
+def ids(game):
+    """each world object's id in the save (same order as the index's objects), or None if not built yet"""
+    path = CACHE / f'{game}-ids.json'
+    try:
+        d = json.loads(path.read_text(encoding='utf-8'))
+    except Exception:  # noqa: BLE001
+        return None
+    return d['ids']
 
 
 if __name__ == '__main__':  # python -I world_index.py botw|totk [--rebuild]
@@ -439,3 +452,4 @@ if __name__ == '__main__':  # python -I world_index.py botw|totk [--rebuild]
     print(' kinds:', dict(c.most_common()))
     print(' layers:', dict(lc))
     print(' size:', round((CACHE / f'{game}.json').stat().st_size / 1e6, 1), 'MB')
+
