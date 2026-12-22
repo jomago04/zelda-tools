@@ -23,12 +23,14 @@ GAMES = {
         ('fuse', 'Fuse planner', 'totk-fuse.html', ['fuse.py', '--no-open']),
         ('armor', 'Armor upgrades', 'totk-armor.html', ['armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-totk.html', ['export.py', 'totk', '--no-open']),
+        ('recipes', 'Recipes', 'totk-recipes.html', ['recipes.py', 'totk', '--no-open']),
     ]},
     'botw': {'title': 'Breath of the Wild', 'saves': ('save', 'game_data.sav'), 'tabs': [
         ('progress', 'Progress', 'botw-progress.html', ['progress.py', 'botw', '--no-open']),
         ('map', 'Map', 'botw-map.html', ['worldmap.py', 'botw', '--no-open']),
         ('armor', 'Armor upgrades', 'botw-armor.html', ['botw_armor.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-botw.html', ['export.py', 'botw', '--no-open']),
+        ('recipes', 'Recipes', 'botw-recipes.html', ['recipes.py', 'botw', '--no-open']),
     ]},
 }
 PAGES = {t[2] for g in GAMES.values() for t in g['tabs']}
