@@ -253,7 +253,7 @@ tr.tier td{background:#16191b;padding:10px 12px;border-bottom:0}section.hide-tie
 .tc .th .n{color:var(--gold)}.tc.next{box-shadow:inset 0 0 0 1px #2f4a36}.tc .th i{font-style:normal;letter-spacing:1px}.tc>.m{margin:0}
 
 body[data-show=owned] tr.missing,body[data-show=ready] tr.notready{display:none}
-body[data-show=owned] section.noowned,body[data-show=ready] section.noready{display:none}
+body[data-show=owned] section.noowned,body[data-show=ready] section.noready,section.nomatch{display:none}
 button:focus-visible,section>h2:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.stat.glow{animation:none}}
 .num,.stat b,.card .cn,.sr{font-variant-numeric:tabular-nums}
@@ -267,11 +267,10 @@ button:focus-visible,section>h2:focus-visible,input:focus-visible{outline:2px so
 %(sections)s
 <script>
 const q=document.getElementById('q');
-q.oninput=()=>{const t=q.value.toLowerCase();
- document.querySelectorAll('section.set').forEach(s=>{const hit=!t||s.querySelector('h2').textContent.toLowerCase().includes(t);let any=hit;
-  s.querySelectorAll('tbody tr').forEach(r=>{const m=hit||r.textContent.toLowerCase().includes(t);r.style.display=m?'':'none';any=any||m});
-  s.style.display=any?'':'none';if(t&&any)s.classList.remove('closed')});
- if(typeof render==='function')render()};
+// search filters the set cards by set name, piece names and effects; it doesn't open them or touch the shopping list
+q.placeholder='Search sets, pieces or effects';
+q.oninput=()=>{const words=q.value.toLowerCase().split(' ').filter(Boolean);
+ document.querySelectorAll('section.set').forEach(s=>{const hay=s.dataset.search||'';s.classList.toggle('nomatch',!words.every(w=>hay.includes(w)))})};
 // remember which sections you opened or closed (kept across refreshes)
 const OPEN=JSON.parse(localStorage.getItem('armorOpen')||'{}');const title=h=>(h.querySelector('.sn')||h.firstChild).textContent.trim();
 document.querySelectorAll('section>h2').forEach(h=>{const k=title(h),sec=h.parentElement;if(k in OPEN)sec.classList.toggle('closed',!OPEN[k]);
@@ -310,8 +309,6 @@ function render(){const v=document.body.dataset.scope;if(!v)return;const ps=pool
  document.getElementById('listsum').innerHTML=`<b class="${short?'lsh':'lok'}">${short} short</b> &middot; ${rows.length-short} covered`+(price?` &middot; ${price} rupees`:'')+(PICK.size?` &middot; ${ps.length} picked`:'');
  // star buttons with nothing in them for this pick are dimmed
  TB.forEach(b=>{const n=+b.dataset.n;b.classList.toggle('none',!pool('owned').some(x=>x.steps.some(s=>s.s===n)))});
- const t=(document.getElementById('q').value||'').toLowerCase();
- if(t)document.querySelectorAll('#listbody .card').forEach(r=>{r.style.display=r.textContent.toLowerCase().includes(t)?'':'none'});
  chips()}
 function setScope(v){if(!/^(next|owned|all|r[1-9][1-9])$/.test(v))v='next';document.body.dataset.scope=v;localStorage.setItem('armor_scope',v);
  SB.forEach(b=>b.classList.toggle('on',b.dataset.v===v));const r=v[0]==='r'?[+v[1],+v[2]]:null;
@@ -546,7 +543,8 @@ def build_page(p, sav):
             tags += '<span class="badge no">can\'t upgrade</span>'
         ids = ','.join(pc['id'] for pc in pcs if pc['max'])
         addset = f'<button class="setadd" data-ids="{e(ids)}">+ shopping list</button>' if ids else ''
-        sections.append(f'<section class="{cls}"><h2><span class="shead"><span class="sn">{e(st["name"])}</span>{tags}</span>'
+        terms = ' '.join([st['name']] + [pc['name'] for pc in pcs] + [pc['effect'] for pc in pcs if pc['effect']]).lower()
+        sections.append(f'<section class="{cls}" data-search="{e(terms)}"><h2><span class="shead"><span class="sn">{e(st["name"])}</span>{tags}</span>'
                         f'<span class="setrow"><span class="spics">{pics}</span><span class="sd">{summary}</span></span>'
                         f'<span class="sr">{len(own)}/{len(pcs)} pieces &middot; '
                         f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i>{addset}</span></h2>'
