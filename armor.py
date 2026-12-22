@@ -379,6 +379,36 @@ def build_page(p, sav):
     def can(st):
         return st and all(have.get(a, 0) >= n for a, n in st['items'])
 
+    rupees_have = p['rupees'] if p['rupees'] is not None else float('inf')
+
+    def affordable(steps):
+        """can all these upgrades be done together with what's in the bag (materials and rupees shared)?"""
+        need, price = {}, 0
+        for st in steps:
+            price += st['price']
+            for a, n in st['items']:
+                need[a] = need.get(a, 0) + n
+        return price <= rupees_have and all(have.get(a, 0) >= n for a, n in need.items())
+
+    def together(pieces):
+        """how many of these pieces' next upgrades you can actually do at once (exact for a set's few pieces)"""
+        from itertools import combinations
+        steps = [pc['next'] for pc in pieces if can(pc['next'])]
+        for k in range(len(steps), 0, -1):
+            if any(affordable(c) for c in combinations(steps, k)):
+                return k, len(steps)
+        return 0, len(steps)
+
+    def together_all(pieces):
+        """across all your armor: cheapest upgrades first, keep each one that still fits (a good, honest count)"""
+        steps = sorted((pc['next'] for pc in pieces if can(pc['next'])),
+                       key=lambda st: (sum(n for _, n in st['items']), st['price']))
+        chosen = []
+        for st in steps:
+            if affordable(chosen + [st]):
+                chosen.append(st)
+        return len(chosen), len(steps)
+
     sections = []
     # shopping list, one tbody per scope
     labels = {'next': 'the next upgrade of every piece you own', 'owned': 'maxing every piece you own',
@@ -421,7 +451,7 @@ def build_page(p, sav):
            '.setgrid>section.closed>h2{flex-direction:column;gap:8px;height:100%;box-sizing:border-box}'
            '.setgrid>section.closed>h2 .sr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto}'
            '.setgrid>section.picked{box-shadow:inset 0 0 0 1px var(--gold)}.sd .sp{display:block;line-height:1.5}'
-           '.shead{display:flex;align-items:center;gap:6px}.setgrid>section.closed .setrow{align-items:flex-start}.setgrid>section.closed .sd{margin-top:0}'
+           '.shead{display:flex;align-items:baseline;gap:6px}.shead .badge{vertical-align:baseline;position:relative;top:-1px}.setgrid>section.readyset{border-color:#4f8a55;box-shadow:0 0 0 1px #4f8a55,0 0 12px rgba(123,196,127,.18)}.setgrid>section.closed .setrow{align-items:flex-start}.setgrid>section.closed .sd{margin-top:0}'
            '.setadd,.pcadd{background:#232a2e;border:1px solid var(--line);color:var(--dim);border-radius:10px;padding:1px 9px;font:inherit;font-size:12px;cursor:pointer;margin-left:auto}'
            '.pcadd{margin-left:8px}.setadd.on,.pcadd.on{background:#33301f;border-color:var(--gold);color:var(--gold)}'
            '#pclearwrap{display:none}body.haspick #pclearwrap{display:flex}'
@@ -520,7 +550,7 @@ def build_page(p, sav):
         done_stars = sum(pc['stars'] for pc in own)
         pct = round(100 * done_stars / total_stars)
         upgradable = any(pc['max'] for pc in pcs)
-        cls = ('set closed' + ('' if own else ' noowned') + ('' if ready_any else ' noready')
+        cls = ('set closed' + ('' if own else ' noowned') + ('' if ready_any else ' noready') + (' readyset' if any(can(pc['next']) for pc in own) else '')
                + (' noup' if own and not any(pc['next'] for pc in own) else ''))  # nothing left to upgrade on what you own
         # collapsed header: the pieces' pictures and a one-line summary
         shown = own or pcs
@@ -531,12 +561,14 @@ def build_page(p, sav):
             st_ = (' <b class="stars">' + '&#9733;' * pc['stars'] + '<i>' + '&#9733;' * (pc['max'] - pc['stars']) + '</i></b>'
                    if pc['max'] else ' (can\'t upgrade)')
             bits.append(f'{e(pc["part"] or pc["name"])}{st_}')
-        nready = sum(1 for pc in own if can(pc['next']))
+        nready, nsolo = together(own)  # shared materials: three pieces that each need the same 9 Octo Balloons aren't 3 ready
         # one line per piece you own; the effect stays in the open view (each piece's row)
         summary = ''.join(f'<span class="sp">{b}</span>' for b in bits) if bits else 'none owned yet'
         tags = ''
         if nready:
-            tags += f'<span class="badge ready">{nready} ready</span>'
+            tags += (f'<span class="badge ready">{nready} ready</span>' if nready == nsolo else
+                     f'<span class="badge ready" title="{nsolo} pieces each have enough on their own, but they share materials: '
+                     f'you can do {nready} at once">{nready} of {nsolo} ready</span>')
         elif any(pc['max'] for pc in own) and not any(pc['next'] for pc in own):
             tags += '<span class="badge maxed">maxed</span>'
         elif own and not any(pc['max'] for pc in own):
@@ -555,9 +587,11 @@ def build_page(p, sav):
                         + ''.join(rows) + '</tbody>' + foot + '</table></div></section>')
 
     owned = p['owned']
-    ready = sum(1 for pc in owned if can(pc['next']))
+    ready, ready_solo = together_all(owned)  # upgrades you can do together, not each one on its own
     maxed = sum(1 for pc in owned if pc['max'] and not pc['next'])
-    glow = lambda k, v: ' glow" title="Something is ready: visit a Great Fairy. Click to show only those.' if k == 'ready to upgrade' and v else ''
+    glow = lambda k, v: (' glow" title="You can do ' + str(ready) + ' upgrades together with what you have'
+                         + (f' ({ready_solo} pieces each have enough on their own, but some share materials)' if ready_solo != ready else '')
+                         + '. Visit a Great Fairy. Click to show only those.') if k == 'ready to upgrade' and v else ''
     stats = ''.join(f'<div class="stat{glow(k, v)}"><b>{v}</b><span>{k}</span></div>' for k, v in (
         ('pieces owned', len(owned)), ('ready to upgrade', ready), ('maxed', maxed),
         ('rupees', p['rupees'] if p['rupees'] is not None else '?')))
@@ -581,7 +615,7 @@ if __name__ == '__main__':
     out = HERE / 'totk-armor.html'
     out.write_text(build_page(p, sav), encoding='utf-8')
     ready = sum(1 for pc in p['owned'] if pc['next'] and all(p['have'].get(a, 0) >= n for a, n in pc['next']['items']))
-    print(f'Read {sav}\nMods: {", ".join(p["mods"]) or "none"}\n{len(p["owned"])} pieces owned, {ready} ready to upgrade, '
+    print(f'Read {sav}\nMods: {", ".join(p["mods"]) or "none"}\n{len(p["owned"])} pieces owned, {ready} could be upgraded on their own (the page counts what you can do together), '
           f'{len(p["sets"])} sets\n{out}')
     if '--no-open' not in sys.argv:
         webbrowser.open(out.as_uri())
