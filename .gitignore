@@ -16,3 +16,4 @@ hub.log
 __pycache__/
 *.zip
 map-cache/
+world-cache/
