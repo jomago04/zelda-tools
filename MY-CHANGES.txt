@@ -1,0 +1,134 @@
+MY CHANGES TO ZELDATOOLS
+========================
+
+What this compares: my copy as of December 21, 2026, against the ZeldaTools.zip I installed on
+December 6, 2026 (the version with botw_track.py CATALOG_VERSION = 3). Every .py file and README.txt
+was compared line by line with that original.
+
+
+QUICK LIST
+----------
+Files I changed (5):
+  botw_track.py   blood moon timer, plus fixes to quests, memories and map links
+  progress.py     refreshing the page now shows new progress, and it passes the blood moon timer to the page
+  report.py       a spot on the page for the blood moon timer, and its styling
+  botw_inv.py     stamina fix for the cooking page
+  README.txt      describes the blood moon timer and the refresh
+
+Files I added: none, except this MY-CHANGES.txt. The blood moon timer is inside existing files.
+
+Files that are the same as the original:
+  byml.py, export.py, links.py, make_icons.py, murmur.py, setup.py, totk_inv.py, totk_track.py
+
+
+THE BLOOD MOON TIMER (BotW only)
+--------------------------------
+Where it shows up:
+  A card near the top of the BotW Progress page, under the search bar and above the category tiles.
+  It has a red circle, "Next blood moon", how much play time is left, a red progress bar, which
+  in-game night it will be, when the last one was (if it can tell), and the day and time in the save.
+  It is not on the TotK page.
+
+Where it gets its info:
+  Only from the newest BotW save (game_data.sav). It doesn't use the internet and never changes the
+  save. It reads these values that the game stores:
+    WM_BloodyMoonTimer         how charged the blood moon is
+    WM_Time                    time of day
+    WM_NumberOfDays            in-game day number
+    WM_BloodyDay               whether today is already marked as a blood moon day
+    WM_bloodyEndReserveTimer   whether a blood moon just happened
+    FirstTouchdown             whether you have left the Great Plateau
+
+How it works:
+  - The game clock runs from 0 to 360 each day, and 1 unit is 4 real seconds. So one in-game day is
+    24 minutes of play.
+  - At each midnight the game checks its blood moon timer. If it is over 7 days, the new day is
+    marked as a blood moon day, and the blood moon happens at the midnight that ENDS that day.
+  - The code finds that midnight and turns the wait into hours and minutes of play.
+  - The rule comes from the fan-made decompilation of the game (zeldaret/botw, worldTimeMgr.cpp,
+    handleNewDay).
+  - Sleeping or sitting at a fire moves the clock but does not charge the blood moon.
+
+What it can say:
+  - One time, for example "2h 48m of play".
+  - Two times, "X or Y of play", when the timer lands almost exactly on the 7-day mark and it could
+    be either night.
+  - "Tonight, in X of play" when today is already the blood moon day.
+  - "Not yet" if you haven't left the Great Plateau.
+
+Limits:
+  - It is not a live countdown. It is correct as of the newest save. Save, then refresh the page.
+  - The game can also force an early "panic" blood moon to avoid crashing. The timer can't predict that.
+
+Settings:
+  None. There is no on/off switch and nothing for it in config.json.
+
+Where the code is:
+  botw_track.py   DAY, blood_moon() (does the math) and blood_moon_card() (makes the card)
+  progress.py     in make(), the "extra = ..." line that adds the card for BotW only
+  report.py       the .moon styles, the %(extra)s spot in the page, and the new extra='' input on write()
+
+
+OTHER CHANGES IN botw_track.py
+------------------------------
+1. Quests finished in an unusual way now count. Some quests (I noticed it with The Spring of Wisdom)
+   can be done without the usual "finished" flag being set. The tracker now also accepts the quest's
+   backup flag. These are stored as "alt" on each item, and check() looks at them too.
+2. Destroy Ganon can now be ticked off. The game never marks it finished, so the tracker counts it as
+   done if the save shows Dark Beast Ganon has been beaten at least once.
+3. Memories fixed. The original looked for 18 photo memories, but only 12 are real. It now lists those
+   12 plus "Memory 13 (secret, after all 12)", which is ticked when the PictureMemory_Finish flag
+   (the Captured Memories quest) is set. Using that flag for Memory 13 is a best guess.
+4. Junk quests removed. Internal entries with no real name, like MiniGame_Bowling, are skipped.
+5. More map links. Quests in small areas (for example Master of the Wind at Horon Lagoon) had no map
+   link. The tracker now also gets positions from the map's location tags and from
+   Map/MainField/Location.smubin inside Bootup.pack.
+6. CATALOG_VERSION went from 3 to 7, so the saved list (catalog-botw.json) rebuilds itself.
+
+
+CHANGES IN progress.py
+----------------------
+Refreshing the page now shows your latest progress. Before, you had to close it and use the shortcut again.
+  - The shortcut now starts a small server that only this PC can reach (http://127.0.0.1:47615/botw or /totk).
+  - Each refresh rereads the newest save and rebuilds the page. If the game is in the middle of saving,
+    it tries up to 3 times.
+  - It keeps running in the background until you sign out. Using the shortcut again reuses it.
+  - If something else is using that port, it opens the plain file like before.
+  - --no-open still just writes the file and stops.
+  - The port number is the PORT line in progress.py. It is not in config.json.
+
+
+CHANGE IN botw_inv.py
+---------------------
+The cooking page always showed 1 stamina wheel, because the script looked for "MaxStaminaGauge", which
+isn't in the save I checked. It now reads "StaminaMax". This is one line in build(), plus a comment.
+
+
+CHANGES IN README.txt
+---------------------
+Two lines about the blood moon timer, and a longer step 2 under "Use" about refreshing the page.
+
+
+NOTES FOR MERGING
+-----------------
+  - The blood moon timer needs all three of botw_track.py, progress.py and report.py.
+  - If your newer version also changed CATALOG_VERSION, set the merged one higher than both of ours.
+    Otherwise an old catalog-botw.json could be used and the quest and memory fixes won't show.
+  - If your newer version already has its own server or refresh, you probably only want the "extra" line
+    from my progress.py, not my server.
+  - The refresh change also applies to TotK, but I only have BotW, so it hasn't been tested with TotK.
+
+
+FILES THAT ARE NEITHER MINE NOR IN THE ORIGINAL ZIP
+---------------------------------------------------
+The tool made or downloaded these by itself:
+  catalog-botw.json             list built from the game files (rebuilt with my fixes)
+  items.ml                      item list downloaded for the cooking page
+  HyliaSerifBeta-Regular.otf    font downloaded for the cooking page
+  icons\applied\                icon copies made by setup.py
+
+
+ANYTHING I CAN'T TELL?
+----------------------
+For the code and README, no. The four main icons (icons\*.ico) could only be checked by size and date.
+Both match the original, so they are almost certainly unchanged.

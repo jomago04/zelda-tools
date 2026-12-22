@@ -1,6 +1,8 @@
 """Open your completion checklist for BotW (Savage Wind) or TotK, read from your newest save.
-usage: python -I progress.py botw|totk [--no-open]   (game folders come from config.json, written by setup.py)"""
-import json, sys, webbrowser
+usage: python -I progress.py botw|totk [--no-open]   (game folders come from config.json, written by setup.py)
+
+For a page that refreshes itself after each save, use the Zelda Tools app (hub.py), which runs this for you."""
+import json, sys, time, webbrowser
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -19,15 +21,26 @@ def make(game, cfg):
         cat = t.catalog(folder, HERE / 'catalog-totk.json')
         title, url = 'Tears of the Kingdom', 'https://objmap-totk.zeldamods.org/#/map/z7,{x},{z}{layer}'
     sav = t.newest_save(folder)
-    d, n = report.write(out, title, cat, t.check(cat, sav), sav, t.ORDER, url)
+    extra = t.blood_moon_card(sav) if game == 'botw' else ''  # the blood moon timer card (BotW only)
+    d, n = report.write(out, title, cat, t.check(cat, sav), sav, t.ORDER, url, extra)
     return out, sav, d, n
+
+def make_retrying(game, cfg, tries=3):
+    """the game may be halfway through writing the save: try again a moment later"""
+    for attempt in range(tries):
+        try:
+            return make(game, cfg)
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.5)
 
 if __name__ == '__main__':
     game = (sys.argv[1] if len(sys.argv) > 1 else 'totk').lower()
     cfg = json.loads((HERE / 'config.json').read_text())
     if game not in cfg:
         raise SystemExit(f'{game} is not set up. Run setup.py.')
-    out, sav, d, n = make(game, cfg)
+    out, sav, d, n = make_retrying(game, cfg)
     print(f'Read {sav}\n{d} of {n} tracked things done ({100 * d / max(n, 1):.1f}%)\n{out}')
     if '--no-open' not in sys.argv:
         webbrowser.open(out.as_uri())

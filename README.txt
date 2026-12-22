@@ -7,6 +7,8 @@ Two things, both read from your newest save. They only read the save, never chan
    left: shrines, koroks, quests, places, memories, big enemies, compendium (BotW), and shrines,
    lightroots, koroks, caves, wells, Addison signs, bosses and more (TotK). Search box, "hide
    finished" toggle, and a "map" link next to each thing that shows where it is.
+   The BotW page also has a blood moon timer: how much play is left until the next one, as of
+   your newest save. (A crash-prevention "panic" blood moon can still come early.)
 2. Cooking inventory: opens botwcooking.com with your bag already filled in.
 
 Works with Savage Wind (the BotW PC recomp) and the TotK PC recomp.
@@ -26,7 +28,8 @@ Setup (once)
 Use
 ---
 1. Save in the game (an autosave counts).
-2. Double-click a shortcut.
+2. Double-click a shortcut. The progress page can stay open: save in the game, then refresh it to
+   see your latest progress. (After restarting the PC, open it from the shortcut again.)
 3. For cooking: pick the right game (BotW or TotK) at the top of the site.
 
 Where the data comes from
