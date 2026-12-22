@@ -184,7 +184,9 @@
         + (it[7] ? `<a target="_blank" href="${esc(it[7])}">guide</a>` : '');
     }
     const o = world.objects[i], a = world.actors[o[4]];
-    const extra = o[5] && o[5].drop ? `<span>contains: ${esc(nameOf(o[5].drop))}</span>` : '';
+    const extra = (o[5] && o[5].drop ? `<span>contains: ${esc(nameOf(o[5].drop))}</span>` : '')
+      + (o[6] != null ? `<span class="left">likely this color at your progress (placed as ${esc(world.actors[o[6]][1] || world.actors[o[6]][0])})</span>`
+        : o[5] && o[5].lsm && W.scale ? '<span>scales with your progress</span>' : '');
     return `<b>${esc(a[1] || a[0])}</b><span>${esc(KIND[a[2]] ? KIND[a[2]][1] : a[2])}${a[1] ? ' &middot; <code>' + esc(a[0]) + '</code>' : ''}</span>`
       + extra + dropsHtml(a[0], world.layers[o[3]])
       + `<span class="xy">x ${Math.round(o[0])}, z ${Math.round(o[1])}, height ${Math.round(o[2])}</span>`;
@@ -285,6 +287,34 @@
   window.addEventListener('hashchange', fromHash);
   window.addEventListener('message', e => { if (e.data && e.data.type === 'zt-goto') goto(e.data); });
 
+  // ---- enemy colors (BotW): a scalable enemy turns into the strongest color of its family whose level your save
+  // has reached (kill points x Level2EnemyPower, from the game's LevelSensor). Objects keep the placed actor in [6].
+  let scaled = [];  // [object index, placed actor index, likely actor index]
+  function setupScaling(d) {
+    const sc = d.scaling, lvl = W.scale;
+    if (!sc || !lvl) return;
+    const ai = new Map(d.actors.map((a, i) => [a[0], i]));
+    d.objects.forEach((o, i) => {
+      if (!o[5] || !o[5].lsm) return;
+      const actor = d.actors[o[4]][0];
+      const sr = sc.series.find(s => s.some(e => e[0] === actor));
+      if (!sr) return;
+      let best = actor;
+      for (let k = sr.findIndex(e => e[0] === actor) + 1; k < sr.length; k++) if (sr[k][1] <= lvl.power && ai.has(sr[k][0])) best = sr[k][0];
+      if (best !== actor) scaled.push([i, o[4], ai.get(best)]);
+    });
+    applyScaling();
+    const row = document.createElement('label'); row.className = 'row';
+    row.title = `Your save has ${lvl.points.toLocaleString()} kill points, enemy level ${lvl.power}. Enemies that scale show as the color they'll likely be.`;
+    row.innerHTML = `<input type="checkbox" id="scaled"${S.scaled !== false ? ' checked' : ''}><span>Enemy colors at your progress</span><em>level ${Math.round(lvl.power)}</em>`;
+    $('places').closest('section').appendChild(row);
+    $('scaled').onchange = () => { S.scaled = $('scaled').checked; keep(); applyScaling(); draw(); };
+  }
+  function applyScaling() {
+    const on = S.scaled !== false;
+    scaled.forEach(([i, placed, likely]) => { const o = world.objects[i]; o[4] = on ? likely : placed; o[6] = on ? placed : undefined; });
+  }
+
   // ---- what add-ons (web/routes.js) can use
   const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false,
     get world() { return world; }, get layer() { return current; }, setLayer: l => setLayer(l), draw: () => draw(), describe: (t, i) => describe(t, i), nameOf: a => nameOf(a)};
@@ -297,6 +327,7 @@
     world = d;
     world.actorKind = d.actors.map(a => d.kinds.indexOf(a[2]));
     placeOrder = d.places.slice().sort((a, b) => RANK[a[5] || 0] - RANK[b[5] || 0]);
+    setupScaling(d);
     const per = {};
     d.objects.forEach(o => { const k = d.actors[o[4]][2]; per[k] = (per[k] || 0) + 1; });
     Object.keys(KIND).filter(k => per[k]).forEach(k => groupRow($('world'), KIND[k][1], per[k].toLocaleString(), KIND[k][0], S.kinds.includes(k),

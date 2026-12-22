@@ -66,6 +66,19 @@ def warp_points(game, cat, sav, w, layers, spot):
     return out
 
 
+def enemy_level(game, sav, w):
+    """BotW enemy scaling: every kill of a listed enemy type adds its points (Defeated_<enemy>_Num x point);
+    points x Level2EnemyPower is the level each enemy family's colors are checked against."""
+    sc = w.get('scaling')
+    if game != 'botw' or not sc or not sav:
+        return None
+    from botw_inv import save_flags
+    from botw_track import crc
+    by = save_flags(sav)
+    points = sum((((by.get(crc(f)) or [0])[0]) or 0) * pt for f, pt in sc['flags'])
+    return {'points': round(points), 'power': round(points * sc['per_point'], 2)}
+
+
 def make(game, cfg):
     import world_index
     from report import spot
@@ -103,7 +116,7 @@ def make(game, cfg):
             cats.append({'name': c, 'icon': pics['cat'].get(c) or '', 'total': located,
                          'done': sum(1 for i in items if i[3] == ci and i[5])})
     wm_warps = warp_points(game, cat, sav, w, layers, spot)
-    wm = {'game': game, 'title': title, 'warps': wm_warps, 'layers': layers if game == 'totk' else ['surface'],
+    wm = {'game': game, 'title': title, 'warps': wm_warps, 'scale': enemy_level(game, sav, w), 'layers': layers if game == 'totk' else ['surface'],
           'progress': {'cats': cats, 'items': items}, 'world': f'world/{game}.json?v={int(w["built"])}',
           'saved': time.strftime('%b %d, %I:%M %p', time.localtime(sav.stat().st_mtime)) if sav else ''}
     v = max(int(f.stat().st_mtime) for f in (HERE / 'web').rglob('*.*'))

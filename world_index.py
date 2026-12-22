@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 CACHE = HERE / 'world-cache'
-VERSION = 7
+VERSION = 8
 
 # what we keep, by actor name; anything else is kept only when the game gives it an English name (minus scenery)
 KINDS = [  # (kind, test on the actor name)
@@ -192,7 +192,7 @@ def _totk(folder):
                 out.setdefault(kind, []).insert(0, {'n': [1, 1], 'items': [[ha, 100.0]], 'horn': 1})
         if out:
             drops[act] = out
-    return objs, places, drops, names, towers
+    return objs, places, drops, names, towers, None
 
 
 # ---------------------------------------------------------------- BotW
@@ -243,6 +243,8 @@ def _botw(folder):
                         extra['drop'] = prm['DropActor']
                     if prm.get('SharpWeaponJudgeType') is not None:
                         extra['rank'] = prm.get('SharpWeaponJudgeType')
+                    if prm.get('LevelSensorMode'):  # 0 or missing: this enemy never changes color
+                        extra['lsm'] = prm['LevelSensorMode']
                     objs.append((act, k, round(t[0], 1), round(t[1], 1), round(t[2], 1), 'surface', extra))
 
     places = []
@@ -280,8 +282,25 @@ def _botw(folder):
 
     towers = [[round(m['Translate']['X'], 1), round(m['Translate']['Z'], 1), 'surface', m['MessageID'], text.get(m['MessageID'], m['MessageID'])]
               for m in d.get('LocationMarker', []) if m.get('Icon') == 'Tower' and m.get('MessageID')]
+    # enemy scaling (Ecosystem/LevelSensor in Bootup.pack): kill points per enemy type, and each family's colors
+    # with the level they need. The map shows what a scalable enemy will likely be at your save's points.
+    scaling = None
+    for name, romfs, aoc in g.roots:
+        bp = romfs / 'Pack' / 'Bootup.pack' if romfs else None
+        if bp and bp.exists():
+            try:
+                bo = sarc(bp.read_bytes())
+                if 'Ecosystem/LevelSensor.sbyml' in bo:
+                    ls = byml.parse(yaz0(bo['Ecosystem/LevelSensor.sbyml']))
+                    scaling = {'per_point': ls['setting']['Level2EnemyPower'],
+                               'flags': [[f['name'], f['point']] for f in ls.get('flag', [])],
+                               'series': [[[a['name'], a['value']] for a in sr['actors']] for sr in ls.get('enemy', [])]}
+                    break
+            except Exception:  # noqa: BLE001
+                pass
+    series_actors = {a for sr in (scaling or {}).get('series', []) for a, _ in sr if a.startswith('Enemy_')}
     drops = {}
-    for act in sorted({o[0] for o in objs if o[1] in ('enemy', 'ore')}):  # enemies and ore deposits
+    for act in sorted({o[0] for o in objs if o[1] in ('enemy', 'ore')} | series_actors):  # enemies, ore, and every color an enemy can become
         pk = g.actor_pack(act)
         tab = next((v for k, v in pk.items() if k.endswith('.bdrop')), None)
         if not tab:
@@ -305,7 +324,7 @@ def _botw(folder):
                 out.setdefault('normal' if tn == 'Normal' else tn.lower(), [{'n': [t.get('RepeatNumMin', 1), t.get('RepeatNumMax', 1)], 'items': items}])
         if out:
             drops[act] = out
-    return objs, places, drops, names, towers
+    return objs, places, drops, names, towers, scaling
 
 
 # ---------------------------------------------------------------- cache
@@ -326,8 +345,10 @@ def _stamp(game, folder):
 
 def build(game, folder):
     t = time.time()
-    objs, places, drops, names, towers = (_totk if game == 'totk' else _botw)(folder)
-    actors = sorted({o[0] for o in objs})
+    objs, places, drops, names, towers, scaling = (_totk if game == 'totk' else _botw)(folder)
+    # every color a scalable enemy can turn into is an actor too, even if none is placed as that color
+    extra_enemies = {a for sr in (scaling or {}).get('series', []) for a, _ in sr if a.startswith('Enemy_')}
+    actors = sorted({o[0] for o in objs} | extra_enemies)
     ai = {a: i for i, a in enumerate(actors)}
     kinds = sorted({o[1] for o in objs})
     ki = {k: i for i, k in enumerate(kinds)}
@@ -341,9 +362,10 @@ def build(game, folder):
         'places': places,
         'drops': drops,
         'towers': towers,
+        'scaling': scaling,
         'item_names': {},  # filled below: names of everything that can drop or sit in a chest
     }
-    kind_of_actor = {}
+    kind_of_actor = {a: 'enemy' for a in extra_enemies}
     for o in objs:
         kind_of_actor.setdefault(o[0], o[1])
     def name_for(a):
