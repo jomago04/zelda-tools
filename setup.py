@@ -1,4 +1,5 @@
-"""Find Savage Wind (BotW recomp) and the TotK recomp, write config.json, and put desktop shortcuts on the desktop.
+"""Find Savage Wind (BotW recomp) and the TotK recomp, write config.json, install the icon decoder into vendor/,
+put the "Zelda Tools" shortcut on the desktop, and build every page once to check it works.
 usage: python setup.py [--botw FOLDER] [--totk FOLDER]   (without them it searches the usual places)"""
 import argparse, json, os, string, subprocess, sys
 from pathlib import Path
@@ -89,19 +90,35 @@ def main():
     if not cfg:
         sys.exit('Found neither Savage Wind nor the TotK recomp. Run again with --botw "<folder>" or --totk "<folder>".')
     (HERE / 'config.json').write_text(json.dumps(cfg, indent=2))
-    tools = (('export.py', 'Cooking Inventory', '--print', 'cooking'), ('progress.py', 'Progress', '--no-open', 'progress'))
-    for game, short in (('botw', 'BotW'), ('totk', 'TotK')):
-        if game not in cfg:
-            continue
+    for game in cfg:
         print(f'{game}: {cfg[game]}')
-        for script, title, quiet, kind in tools:
-            path = HERE / script
-            print('  shortcut:', shortcut(f'{short} {title}', f'-I "{path}" {game}', HERE / 'icons' / f'{game}-{kind}.ico'))
-            # check it works now (no browser)
-            r = subprocess.run([sys.executable, '-I', str(path), game, quiet], capture_output=True, text=True)
+    install_decoder()
+    icon = HERE / 'icons' / ('totk-progress.ico' if 'totk' in cfg else 'botw-progress.ico')
+    print('shortcut:', shortcut('Zelda Tools', f'-I "{HERE / "hub.py"}"', icon))
+    # build every page once now (no browser) to check it all works; the app does the same on each save
+    sys.path.insert(0, str(HERE))
+    import hub
+    for game in cfg:
+        for _key, label, page, args in hub.GAMES[game]['tabs']:
+            r = subprocess.run([sys.executable, '-I', str(HERE / args[0]), *args[1:]], cwd=HERE,
+                               capture_output=True, text=True)
             lines = (r.stdout if r.returncode == 0 else r.stderr).strip().splitlines()
-            print(f'  test {script}:', 'ok' if r.returncode == 0 else 'FAILED')
-            print('    ' + '\n    '.join(lines[:3] if r.returncode == 0 else lines[-6:]))
+            print(f'  test {game} {label}:', 'ok' if r.returncode == 0 else 'FAILED')
+            if r.returncode:
+                print('    ' + '\n    '.join(lines[-6:]))
+    print('Done. Open "Zelda Tools" on the desktop.')
+
+
+def install_decoder():
+    """item and armor pictures need texture2ddecoder (game textures are compressed); installed into vendor/ so
+    nothing else on the PC changes. Without it the pages work, just without pictures."""
+    vendor = HERE / 'vendor'
+    if (vendor / 'texture2ddecoder').is_dir():
+        return
+    r = subprocess.run([sys.executable, '-m', 'pip', 'install', '--quiet', '--target', str(vendor), 'texture2ddecoder'],
+                       capture_output=True, text=True)
+    print('icon decoder (texture2ddecoder):', 'installed' if r.returncode == 0 else
+          'could not install, so the pages will have no pictures:\n    ' + (r.stderr.strip().splitlines() or ['?'])[-1])
 
 if __name__ == '__main__':
     main()
