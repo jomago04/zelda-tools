@@ -140,10 +140,18 @@ class BotW:
         return out, src
 
     def icon_bytes(self, a):
-        try:
-            return yaz0(self.file(f'UI/StockItem/{a}.sbitemico')[0])
-        except FileNotFoundError:
-            return None
+        # some items borrow another actor's icon (the jewelry uses Obj_Head_0NN): ActorInfo itemUseIconActorName
+        if not hasattr(self, '_icon_alias'):
+            self._icon_alias = {k: v.get('itemUseIconActorName') for k, v in self.actor_info()[0].items()
+                                if v.get('itemUseIconActorName')}
+        for name in (a, self._icon_alias.get(a)):
+            if not name:
+                continue
+            try:
+                return yaz0(self.file(f'UI/StockItem/{name}.sbitemico')[0])
+            except FileNotFoundError:
+                pass
+        return None
 
 
 def recipe(game, a):
