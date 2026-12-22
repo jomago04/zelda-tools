@@ -260,7 +260,7 @@ body[data-show=owned] section.noowned,body[data-show=ready] section.noready{disp
 <div class="tools"><input type="search" id="q" placeholder="Search a set, piece or material">
 <span class="d">Show</span><div class="seg" id="show"><button data-v="owned">My armor</button><button data-v="ready">Ready now</button><button data-v="all">Every set</button></div>
 <div class="seg" id="noup"><button>Hide sets with nothing to upgrade</button></div>
-<span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>%(tierbtns)s</div>
+</div>
 %(sections)s
 <script>
 const q=document.getElementById('q');
@@ -291,6 +291,8 @@ TB.forEach(b=>b.onclick=()=>{const n=+b.dataset.n,v=document.body.dataset.scope;
   else z=n}                            // inside: cut back to n
  setScope('r'+a+z)});
 setScope(localStorage.getItem('armor_scope')||'next');
+{const b=document.querySelector('#showok button');if(b){const set=on=>{document.body.classList.toggle('show-ok',on);b.classList.toggle('on',on);localStorage.setItem('armor_showok',on?'1':'0')};
+ set(localStorage.getItem('armor_showok')==='1');b.onclick=e=>{e.stopPropagation();set(!document.body.classList.contains('show-ok'))}}}
 {const b=document.querySelector('#noup button'),set=on=>{document.body.classList.toggle('hide-noup',on);b.classList.toggle('on',on);localStorage.setItem('armor_hideNoup',on?'1':'0')};
  set(localStorage.getItem('armor_hideNoup')==='1');b.onclick=()=>set(!document.body.classList.contains('hide-noup'))}
 const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySelector('#show button[data-v=ready]').click();
@@ -352,25 +354,56 @@ def build_page(p, sav):
             scopes[f'r{a}{b}'] = (need, price)
             labels[f'r{a}{b}'] = (f'the {a}&#9733; upgrade of every piece you own' if a == b else
                                   f'the {a}&#9733; through {b}&#9733; upgrades of every piece you own')
-    bodies, counts = [], {}
+    tierbtns = ('<div class="seg" id="tiers">'
+                + ''.join(f'<button data-n="{n}"' + ('' if by_star[n] else ' class="none" title="every piece you own is already past this"')
+                          + f'>{n}&#9733;</button>' for n in range(1, top + 1)) + '</div>') if top else ''
+
+    def row(name_html, h, n, cls=''):
+        ok = h is not None and h >= n
+        pct = 100 if ok else round(100 * (h or 0) / n) if n else 0
+        status = ('<span class="pill ok">&#10003; enough</span>' if ok else
+                  f'<span class="pill sh">need {n - (h or 0)}</span>')
+        return (f'<tr class="{"okrow" if ok else "shrow"} {cls}"><td class="n">{name_html}</td>'
+                f'<td class="num">{h if h is not None else "?"}</td><td class="num">{n}</td>'
+                f'<td><div class="pbar"><b class="{"ok" if ok else "sh"}" style="width:{pct}%"></b></div></td>'
+                f'<td class="num">{status}</td></tr>')
+
+    bodies, heads = [], []
     for k, (need, price) in scopes.items():
-        rows = sorted(need.items(), key=lambda x: (-(max(0, x[1] - have.get(x[0], 0))), mname.get(x[0], x[0])))
-        counts[k] = sum(1 for a, n in rows if have.get(a, 0) < n)
-        tr = ''.join(f'<tr><td class="n">{img(a, "li")}{e(mname.get(a, a))}</td><td class="num">{have.get(a, 0)}</td><td class="num">{n}</td>'
-                     f'<td class="num {"ok" if have.get(a, 0) >= n else "sh"}">'
-                     f'{"done" if have.get(a, 0) >= n else "need " + str(n - have.get(a, 0)) + " more"}</td></tr>' for a, n in rows)
+        rows = sorted(need.items(), key=lambda x: (have.get(x[0], 0) >= x[1], -(x[1] - have.get(x[0], 0)), mname.get(x[0], x[0])))
+        short = sum(1 for a, n in rows if have.get(a, 0) < n)
+        trs = ''.join(row(f'{img(a, "li")}{e(mname.get(a, a))}', have.get(a, 0), n) for a, n in rows)
         r = p['rupees']
-        money = (f'<tr><td class="n">Rupees</td><td class="num">{r if r is not None else "?"}</td><td class="num">{price}</td>'
-                 f'<td class="num {"ok" if r is not None and r >= price else "sh"}">'
-                 f'{"done" if r is not None and r >= price else "need " + str(price - (r or 0)) + " more"}</td></tr>') if price else ''
-        if not tr and not money:
-            tr = '<tr><td colspan="4" class="d">Nothing here: every piece you own is already past this.</td></tr>'
-        bodies.append(f'<tbody class="sc s-{k}"><tr><td colspan="4" class="d">Everything needed for {labels[k]}.</td></tr>{tr}{money}</tbody>')
+        if price:
+            trs = row('<span class="rupee">&#9670;</span>Rupees', r, price, 'money') + trs
+        body = trs or '<tr><td colspan="5" class="d empty">Nothing here: every piece you own is already past this.</td></tr>'
+        if rows and not short:
+            body = '<tr><td colspan="5" class="d allset">You have everything for this. &#10003;</td></tr>' + body
+        bodies.append(f'<tbody class="sc s-{k}"><tr class="desc"><td colspan="5" class="d">Everything needed for {labels[k]}.</td></tr>{body}</tbody>')
+        covered = len(rows) - short
+        heads.append(f'<span class="sc s-{k}"><b class="{"sh" if short else "ok"}">{short} short</b> &middot; {covered} covered'
+                     + (f' &middot; {price} rupees' if price else '') + '</span>')
     show_rules = ''.join(f'body[data-scope={k}] .sc.s-{k}{{display:revert}}' for k in scopes)
-    shop = (f'<style>.sc{{display:none}}{show_rules}</style><section class="list"><h2>Shopping list '
-            + ''.join(f'<span class="sc s-{k}">{counts[k]} short</span>' for k in scopes) + '</h2>'
-                    '<div class="body"><table><thead><tr><th>Material</th><th class="num">Have</th><th class="num">Need</th>'
-                    '<th class="num">Status</th></tr></thead>' + ''.join(bodies) + '</table></div></section>')  # goes last, after the sets
+    css = ('.sc{display:none}' + show_rules +
+           'section.list .listbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}'
+           'section.list .listbar .grow{flex:1}section.list table{table-layout:fixed}'
+           'section.list td{vertical-align:middle}section.list tr.desc td{padding:2px 8px 8px;border-bottom:1px solid var(--line)}'
+           '.pbar{height:7px;background:#283036;border-radius:4px;overflow:hidden}.pbar b{display:block;height:100%}'
+           '.pbar b.sh{background:var(--short)}.pbar b.ok{background:var(--good)}'
+           '.pill{display:inline-block;min-width:74px;text-align:center;border-radius:10px;padding:1px 10px;font-size:12px}'
+           '.pill.sh{background:#3a2a22;color:var(--short)}.pill.ok{background:#1f3324;color:var(--good)}'
+           'tr.okrow td{opacity:.6}tr.okrow:not(.money){display:none}body.show-ok tr.okrow{display:table-row}'
+           'tr.money td{border-bottom:1px solid #3a4348}.rupee{display:inline-block;width:26px;margin-right:8px;text-align:center;color:var(--good)}'
+           'td.empty,td.allset{padding:12px 8px}td.allset{color:var(--good)}'
+           'section.list>h2 .sr b{font-weight:600}section.list>h2 .sr b.sh{color:var(--short)}section.list>h2 .sr b.ok{color:var(--good)}')
+    shop = (f'<style>{css}</style><section class="list"><h2>Shopping list <span class="sr">' + ''.join(heads) + '</span></h2>'
+            '<div class="body"><div class="listbar"><span class="d">For</span><div class="seg" id="scope">'
+            '<button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>'
+            + (f'<span class="d">or stars</span>{tierbtns}' if tierbtns else '') +
+            '<span class="grow"></span><div class="seg" id="showok"><button>Show what you already have</button></div></div>'
+            '<table><colgroup><col style="width:36%"><col style="width:9%"><col style="width:9%"><col style="width:30%"><col style="width:16%"></colgroup>'
+            '<thead><tr><th>Material</th><th class="num">Have</th><th class="num">Need</th><th>Progress</th><th class="num">Status</th></tr></thead>'
+            + ''.join(bodies) + '</table></div></section>')  # goes last, after the sets
 
     for st in p['sets']:
         pcs = st['pieces']
@@ -500,10 +533,7 @@ def build_page(p, sav):
     note = p.get('note', 'Each star also needs its Great Fairy freed (one fairy per star).')
     sub = (f'Mods: {e(mods)} &middot; {e(src)} &middot; {e(Path(sav).parent.name)} saved {when}. '
            f'{note} "Ready" checks each piece on its own, so two ready pieces can need the same materials.')
-    tierbtns = ('<span class="d">or stars</span><div class="seg" id="tiers">'
-                + ''.join(f'<button data-n="{n}"' + ('' if by_star[n] else ' class="none" title="every piece you own is already past this"')
-                          + f'>{n}&#9733;</button>' for n in range(1, top + 1)) + '</div>') if top else ''
-    return PAGE % {'title': p.get('title', 'TotK armor upgrades'), 'sub': sub, 'stats': stats, 'tierbtns': tierbtns,
+    return PAGE % {'title': p.get('title', 'TotK armor upgrades'), 'sub': sub, 'stats': stats,
                    'sections': '\n'.join(sections + [shop])}
 
 
