@@ -185,7 +185,7 @@
     }
     const o = world.objects[i], a = world.actors[o[4]];
     const extra = (o[5] && o[5].drop ? `<span>contains: ${esc(nameOf(o[5].drop))}</span>` : '')
-      + (o[6] != null ? `<span class="left">likely this color at your progress (placed as ${esc(world.actors[o[6]][1] || world.actors[o[6]][0])})</span>`
+      + (o[6] != null ? `<span class="left">likely this color at your progress${W.scale && W.scale.estimate ? ' (estimate)' : ''} (placed as ${esc(world.actors[o[6]][1] || world.actors[o[6]][0])})</span>`
         : o[5] && o[5].lsm && W.scale ? '<span>scales with your progress</span>' : '');
     return `<b>${esc(a[1] || a[0])}</b><span>${esc(KIND[a[2]] ? KIND[a[2]][1] : a[2])}${a[1] ? ' &middot; <code>' + esc(a[0]) + '</code>' : ''}</span>`
       + extra + dropsHtml(a[0], world.layers[o[3]])
@@ -306,7 +306,8 @@
     applyScaling();
     const row = document.createElement('label'); row.className = 'row';
     row.title = `Your save has ${lvl.points.toLocaleString()} kill points, enemy level ${lvl.power}. Enemies that scale show as the color they'll likely be.`;
-    row.innerHTML = `<input type="checkbox" id="scaled"${S.scaled !== false ? ' checked' : ''}><span>Enemy colors at your progress</span><em>level ${Math.round(lvl.power)}</em>`;
+    row.innerHTML = `<input type="checkbox" id="scaled"${S.scaled !== false ? ' checked' : ''}><span>Enemy colors at your progress</span><em>level ${lvl.estimate ? '~' : ''}${Math.round(lvl.power)}</em>`;
+    if (lvl.estimate) row.title += ' TotK keeps the exact conversion in the game code, so this level is an estimate.';
     $('places').closest('section').appendChild(row);
     $('scaled').onchange = () => { S.scaled = $('scaled').checked; keep(); applyScaling(); draw(); };
   }

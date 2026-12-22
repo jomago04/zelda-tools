@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 CACHE = HERE / 'world-cache'
-VERSION = 8
+VERSION = 9
 
 # what we keep, by actor name; anything else is kept only when the game gives it an English name (minus scenery)
 KINDS = [  # (kind, test on the actor name)
@@ -132,14 +132,34 @@ def _totk(folder):
                     a2 = dv.split('/')[-1].split('.')[0]
                     if re.match(r'^[A-Z][A-Za-z]*_[A-Za-z0-9_]+$', a2):
                         extra['drop'] = a2
+            if dyn.get('IsLevelSensorTarget'):  # this enemy changes color as you progress
+                extra['lsm'] = 1
             objs.append((act, k, round(x, 1), round(y, 1), round(z, 1), layer, extra))
 
     for p, layer in tops:
         walk(p, layer, (0, 0, 0))
 
-    # drop tables for every enemy that's placed
+    # enemy scaling (GameBalance/LevelSensorTargetDefine in Bootup): points per enemy type from the save's
+    # counters (defeats, plus no-damage defeats, headshots, perfect dodges and guards at their rates), and each
+    # family's colors with the level they need. The thresholds are on BotW's scale, so the same 0.014 conversion
+    # is assumed (TotK keeps it in the game code, not the files): an estimate.
+    scaling = None
+    try:
+        bo = sarc(g.file(next(f for f in files if f.startswith('Pack/Bootup.') and f.endswith('.pack.zs')))[0])
+        ls = parse(bo[next(k for k in bo if k.startswith('GameBalance/LevelSensorTargetDefine/'))])
+        scaling = {'per_point': 0.014, 'estimate': True,
+                   'rates': {k: ls.get(k, 0) for k in ('NoDamageDefeatedRate', 'HeadShotRate', 'JustAvoidRate', 'GuardJustRate')},
+                   'counters': [[p['Point']] + [p['LevelSensorGameDataElement'].get(h, 0) for h in
+                                ('DefeatedNumGameDataHash', 'DefeatedNoDamageCountHash', 'HeadShotCountHash',
+                                 'JustAvoidCountHash', 'GuardJustCountHash')] for p in ls.get('PointDefineList', [])],
+                   'series': [[[e['ActorName'], e['ConvertPointThreshold']] for e in gr['Elements'] if e.get('ActorName')]
+                              for gr in ls.get('EnemyGroupList', [])]}
+    except Exception:  # noqa: BLE001
+        scaling = None
+    series_actors = {a for sr in (scaling or {}).get('series', []) for a, _ in sr}
+    # drop tables for every enemy that's placed, and every color one can turn into
     drops = {}
-    for act in sorted({o[0] for o in objs if o[1] in ('enemy', 'ore')}):  # enemies and ore deposits
+    for act in sorted({o[0] for o in objs if o[1] in ('enemy', 'ore')} | series_actors):  # enemies, ore deposits, colors
         try:
             pk = sarc(g.file(f'Pack/Actor/{act}.pack.zs')[0])
         except Exception:  # noqa: BLE001
@@ -192,7 +212,7 @@ def _totk(folder):
                 out.setdefault(kind, []).insert(0, {'n': [1, 1], 'items': [[ha, 100.0]], 'horn': 1})
         if out:
             drops[act] = out
-    return objs, places, drops, names, towers, None
+    return objs, places, drops, names, towers, scaling
 
 
 # ---------------------------------------------------------------- BotW

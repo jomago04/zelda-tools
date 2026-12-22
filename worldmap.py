@@ -70,8 +70,15 @@ def enemy_level(game, sav, w):
     """BotW enemy scaling: every kill of a listed enemy type adds its points (Defeated_<enemy>_Num x point);
     points x Level2EnemyPower is the level each enemy family's colors are checked against."""
     sc = w.get('scaling')
-    if game != 'botw' or not sc or not sav:
+    if not sc or not sav:
         return None
+    if game == 'totk':  # each enemy type: Point x (defeats + no-damage x rate + headshots x rate + dodges + guards)
+        import totk_track as tt
+        st, _ = tt.read_save(sav)
+        r = sc['rates']
+        mult = [1, r['NoDamageDefeatedRate'], r['HeadShotRate'], r['JustAvoidRate'], r['GuardJustRate']]
+        points = sum(c[0] * sum(m * (st.get(h, 0) or 0) for m, h in zip(mult, c[1:])) for c in sc['counters'])
+        return {'points': round(points), 'power': round(points * sc['per_point'], 2), 'estimate': True}
     from botw_inv import save_flags
     from botw_track import crc
     by = save_flags(sav)
