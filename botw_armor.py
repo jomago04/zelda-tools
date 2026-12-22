@@ -31,7 +31,7 @@ SET_NAMES = {'Old': 'Old clothes', 'Hylia': 'Hylian set', 'Wild': 'Wild set', 'G
              'Zora': 'Zora set', 'Rito': 'Snowquill set', 'Goron': 'Flamebreaker set', 'Sheikah': 'Stealth set',
              'Climb': "Climber's set", 'Radiant': 'Radiant set', 'Royal': 'Royal Guard set', 'Barbarian': 'Barbarian set',
              'Rubber': 'Rubber set', 'Desert': 'Desert Voe set', 'Snow': 'Snow set', 'Soldier': "Soldier's set",
-             'None': 'Other', '': 'Other'}
+             'DivineHelms': 'Divine Beast helms', 'None': 'Other', '': 'Other'}
 NAMES = ['Header', 'TableNum', 'Table01', 'Table02', 'ColumnNum', 'Normal0', 'Normal1'] + \
         [f'{k}{i:02d}' for k in ('ItemName', 'ItemNum', 'ItemSort', 'ItemPrice', 'ItemAmount') for i in range(1, 60)]
 FAIRY_SHOPS = ['Npc_DressFairy_00', 'Npc_DressFairy_01', 'Npc_DressFairy_02', 'Npc_DressFairy_03']
@@ -223,11 +223,18 @@ def build(game, sav):
                 st['fairy'] = star
         r = armor[a]
         part = next((v for k, v in PARTS.items() if f'_{k}' in a), '')
+
+        def series_of(a, r):
+            # the four Divine Beast helms (Relics of the Past) are filed as Ancient in the game data;
+            # they're their own thing, so they get their own set instead of crowding the Ancient one
+            if 'Divine Helm' in name(a) or 'Divine Helm' in name(ch[0]):
+                return 'DivineHelms'
+            return r.get('seriesArmorSeriesType') or ''
         return {'id': a, 'name': name(a), 'part': part, 'owned': owned, 'stars': pos, 'max': len(ch) - 1,
                 'def': r.get('armorDefenceAddLevel', 0), 'def_max': armor[ch[-1]].get('armorDefenceAddLevel', 0),
                 'effect': EFFECTS.get(r.get('armorEffectEffectType'), '') if r.get('armorEffectEffectType') != 'None' else '',
                 'next': steps[0] if steps else None, 'rest': [s for s in steps if s],
-                'series': r.get('seriesArmorSeriesType') or '', 'base': ch[0]}
+                'series': series_of(a, r), 'base': ch[0]}
 
     owned = [piece(a, True) for a in owned_ids]
     bases = {pc['base'] for pc in owned}
