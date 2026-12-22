@@ -39,6 +39,8 @@ games = {k: v for k, v in GAMES.items() if k in cfg}
 state = {k: {'building': False, 'built_for': 0.0, 'built_at': 0.0, 'errors': {}, 'save': None} for k in games}
 lock = threading.Lock()
 last_seen = time.time()
+# the app's own code version: a newer copy replaces an older one still running (see already_running)
+CODE = int(max(f.stat().st_mtime for f in Path(__file__).resolve().parent.glob('*.py')))
 STARTED = time.time()  # the window reloads itself when this changes (the app was restarted or updated)
 
 
@@ -418,7 +420,7 @@ class Handler(BaseHTTPRequestHandler):
             tabs = {g: {'title': v['title'], 'tabs': [t[:3] for t in v['tabs']]} for g, v in games.items()}
             return self.send(200, SHELL.replace('%(games)s', json.dumps(tabs)))
         if u.path == '/api/status':
-            return self.send(200, json.dumps({**status(), '_started': STARTED}), 'application/json')
+            return self.send(200, json.dumps({**status(), '_started': STARTED, '_code': CODE}), 'application/json')
         if u.path.startswith('/p/icon-cache/'):
             parts = Path(u.path).parts[3:]  # /p/icon-cache/<game>/<actor>.png
             p = (HERE / 'icon-cache').joinpath(*parts) if len(parts) == 2 and parts[0] in ('totk', 'botw') else Path('-')
@@ -465,6 +467,10 @@ class Handler(BaseHTTPRequestHandler):
         global last_seen
         last_seen = time.time()
         u = urlparse(self.path)
+        if u.path == '/api/quit' and self.client_address[0] == '127.0.0.1':  # a newer copy of the app is taking over
+            self.send(200, '{"ok":true}', 'application/json')
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         if u.path == '/api/refresh':
             g = parse_qs(u.query).get('game', [''])[0]
             if g in games:
@@ -474,11 +480,27 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def already_running():
+    """True when an up-to-date copy is serving. An older copy (from before an update) is asked to stop so this one takes over;
+    its open window reloads itself onto the new one."""
     try:
         with urllib.request.urlopen(f'http://127.0.0.1:{PORT}/api/status', timeout=2) as r:
-            return r.status == 200
+            if r.status != 200:
+                return False
+            if json.loads(r.read()).get('_code') == CODE:
+                return True
     except Exception:  # noqa: BLE001
         return False
+    try:
+        urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{PORT}/api/quit', method='POST'), timeout=2).read()
+    except Exception:  # noqa: BLE001
+        pass
+    for _ in range(20):  # wait for the port to free up
+        time.sleep(0.25)
+        try:
+            urllib.request.urlopen(f'http://127.0.0.1:{PORT}/api/status', timeout=1)
+        except Exception:  # noqa: BLE001
+            return False
+    return True
 
 
 def open_window(url):
