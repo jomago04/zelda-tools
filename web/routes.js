@@ -208,7 +208,7 @@
     twoOpt(start, stops, R.loop, T);
     const got = R.goals.map((g, gi) => stops.reduce((s, c) => s + c.y[gi], 0));
     const L_ = legsOf(start, stops, R.loop, T);
-    route = {layer: M.layer, start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g}))};
+    route = {level: myLevel(), layer: M.layer, start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g}))};
     out(); M.draw();
   }
   function twoOpt(start, s, loop, T) {
@@ -248,9 +248,20 @@
 
   // ---- show it
   function stopName(c) {
+    if (c.t === 'x') return c.label || 'Spot';
     if (c.t === 'p') return P.items[c.i][4];
     const a = world.actors[world.objects[c.i][4]];
     return a[1] || a[0];
+  }
+  const myLevel = () => (W.scale ? W.scale.power : null);
+  const lvlText = v => v == null ? '' : `${W.scale && W.scale.estimate ? '~' : ''}${Math.round(v)}`;
+  // routes are kept by position + name (not the map's internal numbers), so they survive other mods and other saves
+  function pack(name) {
+    return {zt: 'route', v: 2, game: W.game, name, layer: route.layer, start: {x: route.start.x, z: route.start.z},
+      loop: R.loop, warp: R.warp, warpCost: R.warpCost, level: route.level, goals: route.goals.map(g => ({...g})),
+      stops: route.stops.map(c => [c.t, Math.round(c.x * 10) / 10, Math.round(c.z * 10) / 10, stopName(c),
+        c.t === 'w' ? world.actors[world.objects[c.i][6] != null ? world.objects[c.i][6] : world.objects[c.i][4]][0] : '']),
+      when: Date.now()};
   }
   function out() {
     const el = $('rout');
@@ -262,52 +273,126 @@
       return `<li class="${ok ? 'ok' : 'sh'}"><span>${esc(g.label)}</span><b>${exp}${fmt(route.got[gi])}${g.qty ? ' / ' + g.qty : ''}</b></li>`;
     }).join('');
     const short = route.goals.some((g, gi) => route.got[gi] < route.want[gi] - 0.05);
-    el.innerHTML = `<div class="rsum"><b>${route.stops.length} stops</b> &middot; ${(route.dist / 1000).toFixed(1)} km on foot${route.warps ? ` &middot; ${route.warps} warp${route.warps > 1 ? 's' : ''}` : ''} on the ${esc(LN(route.layer))}${route.goals.some(g => g.type === 'item') ? ' &middot; ~ = expected from drop chances' : ''}</div>`
+    const now = myLevel(), lvlNote = route.level != null && now != null && Math.round(route.level) !== Math.round(now)
+      ? `<div class="rlvl">Made at enemy level ${lvlText(route.level)}; you're at ${lvlText(now)}, so enemy colors and drops can differ. <button type="button" class="rb" id="rredo">Remake for my level</button></div>` : '';
+    el.innerHTML = (route.name ? `<div class="rname">${esc(route.name)}</div>` : '') + lvlNote
+      + `<div class="rsum"><b>${route.stops.length} stops</b> &middot; ${(route.dist / 1000).toFixed(1)} km on foot${route.warps ? ` &middot; ${route.warps} warp${route.warps > 1 ? 's' : ''}` : ''} on the ${esc(LN(route.layer))}${route.level != null ? ` &middot; enemy level ${lvlText(route.level)}` : ''}${route.goals.some(g => g.type === 'item') ? ' &middot; ~ = expected from drop chances' : ''}</div>`
       + `<ul class="rgot">${lines}</ul>`
       + (short ? `<div class="none">Not enough ${R.area === 'view' ? 'in this view: zoom out or pick "Whole layer"' : 'on this layer within ' + R.max + ' stops'}.</div>` : '')
+      + (route.lost ? `<div class="none">${route.lost} stop${route.lost > 1 ? 's' : ''} from the shared route aren't in your game (other mods?) and show as plain spots.</div>` : '')
       + `<ol class="rstops">${route.stops.map((c, k) => `<li data-k="${k}">${route.legs && route.legs[k] && route.legs[k].warp ? `<i class="rw">warp to ${esc(route.legs[k].warp.name)}</i>` : ''}<span>${esc(stopName(c))}</span><em>${c.y.map((v, gi) => v > 0 ? `+${fmt(v)} ${esc(route.goals[gi].label)}` : '').filter(Boolean).join(', ')}</em></li>`).join('')}</ol>`
-      + '<div class="ropts"><input type="text" id="rname" placeholder="Name this route" maxlength="60"><button type="button" class="rb" id="rsave">Save</button></div>';
+      + `<div class="ropts"><input type="text" id="rname" placeholder="Name this route" maxlength="60" value="${esc(route.name || '')}"><button type="button" class="rb" id="rsave">Save</button><button type="button" class="rb" id="rshare" title="Get a code or file to send this route to someone">Share</button></div>`
+      + '<div id="rsharebox"></div>';
     el.querySelectorAll('.rstops li').forEach(li => li.onclick = () => {
       const c = route.stops[+li.dataset.k];
       map.setView(L.latLng(c.z, c.x), Math.max(map.getZoom(), 2.5));
-      L.popup({closeButton: false, maxWidth: 320}).setLatLng(L.latLng(c.z, c.x)).setContent(M.describe(c.t, c.i)).openOn(map);
+      L.popup({closeButton: false, maxWidth: 320}).setLatLng(L.latLng(c.z, c.x))
+        .setContent(c.t === 'x' ? `<b>${esc(c.label || 'Spot')}</b><span>from a shared route</span>` : M.describe(c.t, c.i)).openOn(map);
     });
     $('rsave').onclick = () => {
       const name = $('rname').value.trim() || route.goals.map(g => g.label).join(' + ');
+      route.name = name;
       const all = JSON.parse(localStorage.getItem(SAVES) || '[]').filter(r => r.name !== name);
-      all.unshift({name, layer: route.layer, start: route.start, loop: R.loop, goals: route.goals, stops: route.stops.map(c => [c.t, c.i]), when: Date.now()});
-      localStorage.setItem(SAVES, JSON.stringify(all.slice(0, 50)));
-      savedUi();
+      all.unshift(pack(name));
+      localStorage.setItem(SAVES, JSON.stringify(all.slice(0, 100)));
+      savedUi(); out();
     };
+    $('rshare').onclick = () => {
+      const name = $('rname').value.trim() || route.name || route.goals.map(g => g.label).join(' + ');
+      const data = pack(name);
+      const code = 'ZTROUTE:' + btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+      const box = $('rsharebox');
+      box.innerHTML = `<textarea readonly id="rcode" rows="3" aria-label="Route code">${esc(code)}</textarea>`
+        + '<div class="ropts"><button type="button" class="rb" id="rcopy">Copy code</button><a class="rb" id="rfile">Download file</a><span class="d">Paste it into Import on their Map tab.</span></div>';
+      const blob = new Blob([JSON.stringify(data, null, 1)], {type: 'application/json'});
+      const a = $('rfile'); a.href = URL.createObjectURL(blob);
+      a.download = `${name.replace(/[^\w\- ]+/g, '').trim().slice(0, 50) || 'route'}.ztroute.json`;
+      $('rcopy').onclick = () => {
+        const t = $('rcode'); t.select();
+        (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).catch(() => document.execCommand('copy'))
+          .finally(() => { $('rcopy').textContent = 'Copied'; });
+      };
+    };
+    const redo = $('rredo');
+    if (redo) redo.onclick = () => { const nm = route.name; const area = R.area; R.area = 'all'; R.start = {x: route.start.x, z: route.start.z, l: W.layers.indexOf(route.layer)}; keep(); build(); R.area = area; keep(); optsUi(); if (route) { route.name = nm; out(); } frame(); };
   }
   function savedUi() {
     const all = JSON.parse(localStorage.getItem(SAVES) || '[]'), el = $('rsaved');
-    el.innerHTML = all.length ? '<h4>Saved routes</h4>' : '';
+    el.innerHTML = '<div class="rsavedhead"><h4>Saved routes</h4><button type="button" class="rb sm" id="rimport">Import</button></div><div id="rimportbox"></div>'
+      + (all.length ? '' : '<div class="none">Nothing saved yet. Make a route and press Save, or Import one someone shared.</div>');
     all.forEach((r, k) => {
       const row = document.createElement('div'); row.className = 'rsaved';
-      row.innerHTML = `<button type="button" class="rl" title="Show this route"><b>${esc(r.name)}</b><span>${r.stops.length} stops &middot; ${esc(LN(r.layer))}</span></button><button type="button" class="x" title="Delete" aria-label="Delete saved route">&times;</button>`;
+      const lv = r.level != null ? ` &middot; level ${lvlText(r.level)}` : '';
+      row.innerHTML = `<button type="button" class="rl" title="Show this route"><b>${esc(r.name)}</b><span>${r.stops.length} stops &middot; ${esc(LN(r.layer))}${lv}${r.from ? ' &middot; shared' : ''}</span></button><button type="button" class="x" title="Delete" aria-label="Delete saved route">&times;</button>`;
       row.querySelector('.rl').onclick = () => load(r);
       row.querySelector('.x').onclick = () => { all.splice(k, 1); localStorage.setItem(SAVES, JSON.stringify(all)); savedUi(); };
       el.appendChild(row);
     });
+    $('rimport').onclick = () => {
+      const b = $('rimportbox');
+      if (b.innerHTML) { b.innerHTML = ''; return; }
+      b.innerHTML = '<textarea id="rpaste" rows="3" placeholder="Paste a route code (ZTROUTE:...)" aria-label="Route code to import"></textarea>'
+        + '<div class="ropts"><button type="button" class="rb go" id="rdoimp">Import</button><label class="rb">or a file<input type="file" id="rfilein" accept=".json,application/json" hidden></label></div><div id="rimpmsg" class="none"></div>';
+      $('rdoimp').onclick = () => importText($('rpaste').value);
+      $('rfilein').onchange = e => { const f = e.target.files[0]; if (f) f.text().then(importText); };
+    };
+  }
+  function importText(text) {
+    const msg = t => { const m = $('rimpmsg'); if (m) m.textContent = t; };
+    let r;
+    try {
+      text = String(text || '').trim();
+      r = JSON.parse(text.startsWith('ZTROUTE:') ? decodeURIComponent(escape(atob(text.slice(8).replace(/\s+/g, '')))) : text);
+    } catch (e) { msg("That isn't a route code or route file."); return; }
+    if (!r || r.zt !== 'route' || !Array.isArray(r.stops)) { msg("That isn't a route code or route file."); return; }
+    if (r.game !== W.game) { msg(`That route is for ${r.game === 'botw' ? 'Breath of the Wild' : 'Tears of the Kingdom'}: import it on that game's Map tab.`); return; }
+    if (!W.layers.includes(r.layer)) { msg('That route is on a layer this map does not have.'); return; }
+    r.from = true;
+    const all = JSON.parse(localStorage.getItem(SAVES) || '[]').filter(x => x.name !== r.name);
+    all.unshift(r); localStorage.setItem(SAVES, JSON.stringify(all.slice(0, 100)));
+    savedUi(); load(r);
+  }
+  // a stored stop back to something on this map: the same thing near the same spot, else a plain spot
+  function resolve(s, li) {
+    if (!Array.isArray(s) || s.length < 3) return null;
+    if (typeof s[1] !== 'number' || typeof s[2] !== 'number') {  // old saves: [type, internal number]
+      const src = s[0] === 'p' ? P.items[s[1]] : world.objects[s[1]];
+      return src ? {t: s[0], i: s[1], x: src[0], z: src[1]} : null;
+    }
+    const [t, x, z, label, actor] = s;
+    let best = null, bd = 1e9;
+    if (t === 'p') {
+      P.items.forEach((it, i) => { if (it[2] !== li || it[4] !== label) return; const d = Math.hypot(it[0] - x, it[1] - z); if (d < bd) { bd = d; best = i; } });
+      if (best != null && bd < 30) return {t: 'p', i: best, x: P.items[best][0], z: P.items[best][1]};
+    } else if (t === 'w') {
+      world.objects.forEach((o, i) => {
+        if (o[3] !== li || Math.abs(o[0] - x) > 12 || Math.abs(o[1] - z) > 12) return;
+        const a = world.actors[o[6] != null ? o[6] : o[4]][0], d = Math.hypot(o[0] - x, o[1] - z) + (a === actor ? 0 : 6);
+        if (d < bd) { bd = d; best = i; }
+      });
+      if (best != null && bd < 12) return {t: 'w', i: best, x: world.objects[best][0], z: world.objects[best][1]};
+    }
+    return {t: 'x', x, z, label: label || 'Spot', lost: true};
   }
   function load(r) {
     if (!world) return;
-    R.goals = r.goals.map(g => ({...g})); R.loop = !!r.loop; keep(); goalsUi(); optsUi();
+    R.goals = r.goals.map(g => ({...g})); R.loop = !!r.loop;
+    if (r.warp) { R.warp = r.warp; R.warpCost = r.warpCost != null ? r.warpCost : R.warpCost; }
+    keep(); goalsUi(); optsUi();
     if (r.layer !== M.layer) M.setLayer(r.layer);
-    const stops = r.stops.map(([t, i]) => {
-      const src = t === 'p' ? P.items[i] : world.objects[i];
-      return src ? {t, i, x: src[0], z: src[1], y: r.goals.map(() => 0)} : null;
-    }).filter(Boolean);
-    // what each stop gives, worked out again from today's data
-    const li = W.layers.indexOf(r.layer), area = R.area;
+    const li = W.layers.indexOf(r.layer);
+    const stops = r.stops.map(s => resolve(s, li)).filter(Boolean).map(s => Object.assign(s, {y: r.goals.map(() => 0)}));
+    // what each stop gives, worked out again from today's data (your enemy colors, your drop tables)
+    const area = R.area;
     R.area = 'all';
     const cands = new Map(candidates(li).map(c => [c.t + c.i, c]));
     R.area = area;
     stops.forEach(s => { const c = cands.get(s.t + s.i); if (c) s.y = c.y; });
     const got = r.goals.map((g, gi) => stops.reduce((s, c) => s + c.y[gi], 0));
-    const T = traveller(li), L_ = legsOf(r.start, stops, r.loop, T);
-    route = {layer: r.layer, start: r.start, stops, got, want: r.goals.map((g, gi) => g.qty || got[gi]), dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: r.goals};
+    const start = r.start || stops[0] || {x: 0, z: 0};
+    const T = traveller(li), L_ = legsOf(start, stops, r.loop, T);
+    route = {name: r.name, level: r.level != null ? r.level : null, lost: stops.filter(s => s.lost).length,
+      layer: r.layer, start, stops, got, want: r.goals.map((g, gi) => g.qty || got[gi]), dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: r.goals};
     out(); frame(); M.draw();
   }
   function frame() {
@@ -355,7 +440,7 @@
       ctx.fillStyle = '#1d2226'; ctx.strokeStyle = '#e7a07f'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#f1ead8'; ctx.fillText(String(k + 1), x, y + 0.5);
-      drawn.push([x, y, c.t, c.i]);
+      if (c.t !== 'x') drawn.push([x, y, c.t, c.i]);
     });
     ctx.restore();
   });
