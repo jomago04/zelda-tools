@@ -249,7 +249,8 @@
     if (opt) twoOpt(start, stops, R.loop, T);
     const got = R.goals.map((g, gi) => stops.reduce((s, c) => s + c.y[gi], 0));
     const L_ = legsOf(start, stops, R.loop, T);
-    const met = Math.min(1, ...want.map((w, gi) => w > 0 ? got[gi] / w : 1));
+    // how much of the list this gets: the average share of each goal (a layer missing one thing can still be the best)
+    const met = want.reduce((s, w, gi) => s + (w > 0 ? Math.min(1, got[gi] / w) : 1), 0) / Math.max(1, want.length);
     const fee = R.warp === 'cost' ? Math.max(0, +R.warpCost || 0) : 0;
     return {level: myLevel(), layer: W.layers[li], start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps,
       warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g})), met, cost: L_.walk + fee * L_.warps};
@@ -389,11 +390,14 @@
       + (route.alts && route.alts.length > 1 ? `<div class="ralts">${route.alts.map(a => `<button type="button" class="rb sm${a.layer === route.layer ? ' on' : ''}" data-alt="${a.layer}">${esc(LN(a.layer))} ${(a.dist / 1000).toFixed(1)} km${a.warps ? ' + ' + a.warps + ' warps' : ''}${a.met < 0.999 ? ' (' + Math.round(a.met * 100) + '%)' : ''}${a.best ? ' &middot; best' : ''}</button>`).join('')}</div>` : '')
       + `<ul class="rgot">${lines}</ul>`
       + moonNote()
-      + (short ? `<div class="none">Not enough ${R.area === 'view' ? 'in this view: zoom out or pick "Whole layer"' : 'on this layer within ' + R.max + ' stops'}.</div>` : '')
+      + (short ? `<div class="none">${R.area === 'view' ? 'Not enough in this view: zoom out or pick "Whole layer".' : 'Not all of it is on the ' + esc(LN(route.layer)) + (route.stops.length >= R.max ? ' within ' + R.max + ' stops' : '') + ': ' + esc(route.goals.filter((g, gi) => route.got[gi] < route.want[gi] - 0.05).map(g => g.label).join(', ')) + '.'}`
+        + (route.goals.every(g => g.type === 'item') ? ` <button type="button" class="rb sm" id="rrest" title="Save this route first if you want to keep it: this makes a new route for only what's missing, on whichever layer has it">Route what's left</button>` : '') + '</div>' : '')
       + (route.lost ? `<div class="none">${route.lost} stop${route.lost > 1 ? 's' : ''} from the shared route aren't in your game (other mods?) and show as plain spots.</div>` : '')
       + `<ol class="rstops">${route.stops.map((c, k) => `<li data-k="${k}">${route.legs && route.legs[k] && route.legs[k].warp ? `<i class="rw">warp to ${esc(route.legs[k].warp.name)}</i>` : ''}<span>${esc(stopName(c))}</span><em>${c.y.map((v, gi) => v > 0 ? `+${fmt(v)} ${esc(route.goals[gi].label)}` : '').filter(Boolean).join(', ')}</em></li>`).join('')}</ol>`
       + `<div class="ropts"><input type="text" id="rname" placeholder="Name this route" maxlength="60" value="${esc(route.name || '')}"><button type="button" class="rb" id="rsave">Save</button><button type="button" class="rb" id="rshare" title="Get a code or file to send this route to someone">Share</button></div>`
       + '<div id="rsharebox"></div>';
+    const rest = $('rrest');
+    if (rest) rest.onclick = () => fromLink(route.goals.map((g, gi) => [g.key, Math.ceil(route.want[gi] - route.got[gi])]).filter(([, q]) => q > 0));
     el.querySelectorAll('[data-alt]').forEach(b => b.onclick = () => {
       const r = route.bestRun.find(x => x.layer === b.dataset.alt);
       if (!r) return;
@@ -610,9 +614,14 @@
     try { list = typeof spec === 'string' ? JSON.parse(spec) : spec; } catch (e) { return; }
     if (!Array.isArray(list)) return;
     if (!world) { pending.push(list); return; }
-    const names = new Set(Object.values(world.item_names));
+    // anything that drops, sits in a chest, or lies around (plants, bugs, fish, ore...)
+    const names = new Set([...Object.values(world.item_names), ...world.actors.filter(a => a[1] && a[2] !== 'enemy').map(a => a[1])]);
     R.goals = list.filter(([n]) => names.has(n)).map(([n, q]) => ({type: 'item', key: n, label: n, qty: Math.max(1, Math.round(q) || 1), minp: 1}));
-    R.area = 'all'; keep(); goalsUi(); optsUi();
+    R.area = 'all';
+    // enough stops for the whole list: drops come a fraction at a time, so allow a few stops per item
+    const need = R.goals.reduce((n, g) => n + g.qty, 0);
+    R.max = Math.max(R.max | 0, Math.min(300, Math.ceil(need * 2.5)));
+    keep(); goalsUi(); optsUi();
     box.scrollIntoView({block: 'start'});
     if (R.goals.length) best();
     const missing = list.filter(([n]) => !names.has(n)).map(([n]) => n);
