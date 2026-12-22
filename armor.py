@@ -230,7 +230,7 @@ input[type=search]{background:var(--card);border:1px solid var(--line);color:var
 .seg button.on{background:#2f3a40;color:var(--text)}
 section{margin:14px 28px;background:var(--card);border:1px solid var(--line);border-radius:8px}
 section>h2{margin:0;padding:12px 14px;font-size:16px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
-section>h2 span{color:var(--dim);font-weight:normal;font-size:14px}section.closed .body{display:none}
+section>h2 .sr{color:var(--dim);font-weight:normal;font-size:14px;white-space:nowrap;align-self:center}.sh{display:flex;gap:12px;align-items:center;min-width:0}.spics{display:flex;gap:4px;flex:none}.spics img{width:40px;height:40px;border-radius:6px;background:#161a1d}.spics img.dim{opacity:.4}.sn{font-size:16px}.sd{display:block;color:var(--dim);font-weight:normal;font-size:13px;margin-top:3px}.sd b.stars{font-weight:normal;color:var(--gold)}.sd b.stars i{font-style:normal;color:#3a4348}section.set:not(.closed) .sd,section.set:not(.closed) .spics{display:none}body.hide-noup section.noup{display:none}section.closed .body{display:none}
 .body{padding:0 14px 12px;overflow-x:auto}.note{color:var(--dim);font-size:13px;margin:0 0 8px}
 table{border-collapse:collapse;width:100%%;font-size:14px}th{text-align:left;color:var(--dim);font-weight:normal;font-size:12px;padding:4px 8px;border-bottom:1px solid var(--line)}
 td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
@@ -259,6 +259,7 @@ body[data-show=owned] section.noowned,body[data-show=ready] section.noready{disp
 <div class="stats">%(stats)s</div>
 <div class="tools"><input type="search" id="q" placeholder="Search a set, piece or material">
 <span class="d">Show</span><div class="seg" id="show"><button data-v="owned">My armor</button><button data-v="ready">Ready now</button><button data-v="all">Every set</button></div>
+<div class="seg" id="noup"><button>Hide sets with nothing to upgrade</button></div>
 <span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div></div>
 %(sections)s
 <script>
@@ -269,13 +270,15 @@ q.oninput=()=>{const t=q.value.toLowerCase();
   s.style.display=any?'':'none';if(t&&any)s.classList.remove('closed')});
  document.querySelectorAll('section.list tbody tr').forEach(r=>{r.style.display=(!t||r.textContent.toLowerCase().includes(t))?'':'none'})};
 // remember which sections you opened or closed (kept across refreshes)
-const OPEN=JSON.parse(localStorage.getItem('armorOpen')||'{}');const title=h=>h.firstChild.textContent.trim();
+const OPEN=JSON.parse(localStorage.getItem('armorOpen')||'{}');const title=h=>(h.querySelector('.sn')||h.firstChild).textContent.trim();
 document.querySelectorAll('section>h2').forEach(h=>{const k=title(h);if(k in OPEN)h.parentElement.classList.toggle('closed',!OPEN[k]);
  h.onclick=()=>{const c=h.parentElement.classList.toggle('closed');OPEN[k]=!c;localStorage.setItem('armorOpen',JSON.stringify(OPEN))}});
 function seg(id,key,def){const el=document.getElementById(id);const set=v=>{document.body.dataset[key]=v;localStorage.setItem('armor_'+key,v);
  el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))};
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>set(b.dataset.v));set(localStorage.getItem('armor_'+key)||def)}
 seg('show','show','owned');seg('scope','scope','next');
+{const b=document.querySelector('#noup button'),set=on=>{document.body.classList.toggle('hide-noup',on);b.classList.toggle('on',on);localStorage.setItem('armor_hideNoup',on?'1':'0')};
+ set(localStorage.getItem('armor_hideNoup')==='1');b.onclick=()=>set(!document.body.classList.contains('hide-noup'))}
 const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySelector('#show button[data-v=ready]').click();
 // column buttons per set (Next upgrade, To max, Set totals), remembered per set across refreshes
 const COLS=JSON.parse(localStorage.getItem('armorCols')||'{}');
@@ -415,8 +418,33 @@ def build_page(p, sav):
         total_stars = sum(pc['max'] for pc in pcs) or 1
         done_stars = sum(pc['stars'] for pc in own)
         pct = round(100 * done_stars / total_stars)
-        cls = 'set' + ('' if own else ' noowned') + ('' if ready_any else ' noready')
-        sections.append(f'<section class="{cls}"><h2>{e(st["name"])} <span>{len(own)}/{len(pcs)} pieces &middot; '
+        upgradable = any(pc['max'] for pc in pcs)
+        cls = ('set closed' + ('' if own else ' noowned') + ('' if ready_any else ' noready')
+               + (' noup' if own and not any(pc['next'] for pc in own) else ''))  # nothing left to upgrade on what you own
+        # collapsed header: the pieces' pictures and a one-line summary
+        shown = own or pcs
+        pics = ''.join(f'<img src="{pc["icon"]}" alt="" loading="lazy" class="{"" if pc["owned"] else "dim"}">'
+                       for pc in shown[:4] if pc.get('icon'))
+        bits = []
+        for pc in sorted(own, key=lambda pc: {'Head': 0, 'Body': 1, 'Legs': 2}.get(pc['part'], 3)):
+            st_ = (' <b class="stars">' + '&#9733;' * pc['stars'] + '<i>' + '&#9733;' * (pc['max'] - pc['stars']) + '</i></b>'
+                   if pc['max'] else ' (can\'t upgrade)')
+            bits.append(f'{e(pc["part"] or pc["name"])}{st_}')
+        effects = sorted({pc['effect'] for pc in pcs if pc['effect']})
+        nready = sum(1 for pc in own if can(pc['next']))
+        summary = ' &middot; '.join(bits) if bits else 'none owned yet'
+        if effects:
+            summary += ' &middot; ' + e(', '.join(effects))
+        tags = ''
+        if nready:
+            tags += f'<span class="badge ready">{nready} ready</span>'
+        elif any(pc['max'] for pc in own) and not any(pc['next'] for pc in own):
+            tags += '<span class="badge maxed">maxed</span>'
+        elif own and not any(pc['max'] for pc in own):
+            tags += '<span class="badge no">can\'t upgrade</span>'
+        sections.append(f'<section class="{cls}"><h2><span class="sh"><span class="spics">{pics}</span><span>'
+                        f'<span class="sn">{e(st["name"])}</span>{tags}<span class="sd">{summary}</span></span></span>'
+                        f'<span class="sr">{len(own)}/{len(pcs)} pieces &middot; '
                         f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i></span></h2>'
                         '<div class="body">' + ('<div class="setcols"><span class="d">Show</span><div class="seg"><button data-c="next">Next upgrade</button>'
                         '<button data-c="max">To max</button>' + ('<button data-c="tiers">Set totals</button>' if foot else '') + '</div></div>'
