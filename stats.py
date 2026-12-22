@@ -120,7 +120,7 @@ h2{font-size:15px;margin:0 0 8px}.row{display:flex;gap:10px;flex-wrap:wrap;margi
 .kills{columns:2;column-gap:18px;font-size:13px}.kills div{display:flex;justify-content:space-between;break-inside:avoid;padding:1px 0;border-bottom:1px solid #232a2e}.kills em{font-style:normal;color:var(--dim);font-variant-numeric:tabular-nums}
 .chart{position:relative}.chart svg{display:block;width:100%%;height:auto}.tip{position:absolute;pointer-events:none;background:#0f1214;border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none;white-space:nowrap}
 details{margin-top:8px;font-size:12.5px;color:var(--dim)}details table{border-collapse:collapse;margin-top:4px}details td,details th{padding:2px 10px 2px 0;text-align:left;font-variant-numeric:tabular-nums}
-.note{color:var(--dim);font-size:12.5px}summary:focus-visible{outline:2px solid var(--focus)}
+.note{color:var(--dim);font-size:12.5px}.wide{grid-column:1/-1}.ctools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}.ctools input{background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 8px;font:inherit;font-size:13px}.cb{background:#2f3a40;border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 11px;cursor:pointer;font:inherit;font-size:13px}.leg{display:flex;gap:14px;font-size:12.5px;color:var(--dim);margin:8px 0}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}.cr{display:grid;grid-template-columns:170px 1fr;gap:8px;align-items:center;font-size:13px;margin:4px 0}.cr>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pair{display:flex;flex-direction:column;gap:2px}.pair div{display:grid;grid-template-columns:1fr 92px;gap:8px;align-items:center}.pair em{font-style:normal;color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums}.pair .track i.me{background:#338ced}.pair .track i.them{background:#e76624}summary:focus-visible{outline:2px solid var(--focus)}
 </style></head><body>
 <header><h1>Stats</h1><div class="sub">From your %(title)s save (%(saved)s). The game doesn't count deaths, so that one isn't here.</div></header>
 <div class="row" id="tiles"></div>
@@ -130,6 +130,11 @@ details{margin-top:8px;font-size:12.5px;color:var(--dim)}details table{border-co
  <div class="box"><h2>By region</h2><div class="bars" id="regions"></div><div class="note">Each thing counts toward the region it's nearest to.</div></div>
  <div class="box"><h2>By category</h2><div class="bars" id="cats"></div></div>
  <div class="box"><h2>Kills by enemy</h2><div class="kills" id="kills"></div></div>
+ <div class="box wide"><h2>Compare with someone</h2>
+  <div class="ctools"><input id="me" placeholder="Your name" maxlength="30" aria-label="Your name"><button type="button" class="cb" id="exp">Export my progress</button>
+  <label class="cb">Import theirs<input type="file" id="imp" accept=".json,application/json" hidden></label><button type="button" class="cb" id="forget" hidden>Remove theirs</button></div>
+  <div class="note">Export makes a small file with your numbers only (no save, nothing personal). Send it however you like; they import it here, you import theirs.</div>
+  <div id="cmp"></div></div>
 </div>
 <script>
 const D=%(data)s;
@@ -168,6 +173,28 @@ $('kills').innerHTML=D.kills.map(([n,c])=>`<div><span>${esc(n)}</span><em>${c.to
   tip.style.display='block';tip.innerHTML=`<b>${ys[i].toFixed(1)}%%</b> at ${hrs(H[i][0])} played`;tip.style.left=Math.min(r.width-150,px*r.width/W+10)+'px';tip.style.top=(py*r.height/Ht-30)+'px'});
  $('hit').addEventListener('pointerleave',()=>{tip.style.display='none';xh.setAttribute('visibility','hidden');dot.setAttribute('visibility','hidden')});
 })();
+// compare: my numbers in a small file; theirs drawn next to mine, category by category
+const ME_KEY='stats_name',TH_KEY='compare_'+D.game;
+$('me').value=localStorage.getItem(ME_KEY)||'';$('me').oninput=()=>localStorage.setItem(ME_KEY,$('me').value.trim());
+function mine(){return {zt:'compare',v:1,game:D.game,name:$('me').value.trim()||'Me',when:D.saved,play:D.play,done:D.done,total:D.total,kills:killN,cooked:D.cooked,cats:D.cats}}
+$('exp').onclick=()=>{const m=mine(),b=new Blob([JSON.stringify(m)],{type:'application/json'}),a=document.createElement('a');
+ a.href=URL.createObjectURL(b);a.download=`${m.name.replace(/[^A-Za-z0-9 _-]/g,'')||'me'} ${D.game.toUpperCase()} progress.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)};
+$('imp').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{let o;try{o=JSON.parse(t)}catch(x){o=null}
+ if(!o||o.zt!=='compare'||!Array.isArray(o.cats)){$('cmp').innerHTML='<div class="note">That file isn&#39;t a Zelda Tools progress export.</div>';return}
+ if(o.game!==D.game){$('cmp').innerHTML=`<div class="note">That file is for ${o.game==='botw'?'Breath of the Wild':'Tears of the Kingdom'}. Import it on that game's Stats tab.</div>`;return}
+ localStorage.setItem(TH_KEY,JSON.stringify(o));drawCmp()});e.target.value=''};
+$('forget').onclick=()=>{localStorage.removeItem(TH_KEY);drawCmp()};
+function drawCmp(){const T=JSON.parse(localStorage.getItem(TH_KEY)||'null');$('forget').hidden=!T;
+ if(!T){$('cmp').innerHTML='';return}
+ const me=mine(),tc=Object.fromEntries(T.cats.map(c=>[c[0],c])),names=[...new Set([...me.cats.map(c=>c[0]),...T.cats.map(c=>c[0])])];
+ const row=(label,a,b)=>`<div class="cr"><span title="${esc(label)}">${esc(label)}</span><div class="pair">`
+  +`<div><div class="track"><i class="me" style="width:${a?pct(a[1],a[2]):0}%%"></i></div><em>${a?a[1]+' / '+a[2]:'&mdash;'}</em></div>`
+  +`<div><div class="track"><i class="them" style="width:${b?pct(b[1],b[2]):0}%%"></i></div><em>${b?b[1]+' / '+b[2]:'&mdash;'}</em></div></div></div>`;
+ $('cmp').innerHTML=`<div class="leg"><span><i style="background:#338ced"></i>${esc(me.name)}</span><span><i style="background:#e76624"></i>${esc(T.name)} (saved ${esc(T.when)})</span></div>`
+  +row('Overall',['',me.done,me.total],['',T.done,T.total])
+  +`<div class="cr"><span>Played</span><div class="note">${hrs(me.play)} vs ${hrs(T.play)} &middot; kills ${me.kills.toLocaleString()} vs ${(T.kills||0).toLocaleString()} &middot; dishes ${me.cooked} vs ${T.cooked||0}</div></div>`
+  +names.map(n=>row(n,me.cats.find(c=>c[0]===n),tc[n])).join('')}
+drawCmp();
 </script></body></html>
 """
 
