@@ -11,7 +11,7 @@ import links  # noqa: E402
 
 DATA_URL = 'https://raw.githubusercontent.com/lud99/totk-unexplored/main/romfs/map_data.json'
 SAVE_TYPE_HASH = 0xa3db7114
-CATALOG_VERSION = 3
+CATALOG_VERSION = 4
 
 def mm3(s):
     from murmur import murmur3
@@ -92,14 +92,15 @@ def game_data(romfs, mod_roots=()):
             rel = f.relative_to(root).as_posix()
             if rel.startswith(('Banc/MainField/', 'Banc/MinusField/')) and '/Merged/' not in rel:
                 banc[rel] = f
-    objs = []  # (actor, hash, x, y, z, location key, dropped actor)
+    objs = []  # (actor, hash, x, y, z, location key, dropped actor, layer)
     for p, mod_file in banc.items():
+        layer = 'Depths' if p.startswith('Banc/MinusField/') else 'Sky' if p.startswith('Banc/MainField/Sky/') else 'Surface'
         raw = mod_file.read_bytes() if mod_file else read(p)
         for a in byml.parse(unz(raw)).get('Actors', []):
             t = a.get('Translate') or [0, 0, 0]
             dyn = a.get('Dynamic') if isinstance(a.get('Dynamic'), dict) else {}
             objs.append((a.get('Gyaml') or '', a.get('Hash'), t[0], t[1], t[2], dyn.get('Location'),
-                         dyn.get('Drop__DropActor')))
+                         dyn.get('Drop__DropActor'), layer))
     mals = sarc(unz(read(next(p for p in files if p.startswith('Mals/USen.Product')))))
     actor_names = {}
     for p, data in mals.items():
@@ -136,6 +137,18 @@ def build_catalog(folder, mod_roots=(), mod_sig=()):
 
     places = [(e['position']['x'], e['position']['z'], e['display_name']) for e in d.get('locations', []) if e.get('display_name')]
 
+    def layer_of(x, y, z):
+        """Surface, Sky or Depths: the map file of the nearest placed object (sky islands start well below any
+        fixed height), else a guess from the height."""
+        best, gx, gz = None, int(x // 50), int(z // 50)
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                for o in grid.get((gx + dx, gz + dz), []):
+                    dd = math.dist((o[2], o[3], o[4]), (x, y, z))
+                    if dd <= 60 and (best is None or dd < best[0]):
+                        best = (dd, o[7])
+        return best[1] if best else links.totk_layer(y)
+
     def near(x, z):
         return min(places, key=lambda p: (p[0] - x) ** 2 + (p[1] - z) ** 2)[2] if places else ''
 
@@ -163,7 +176,7 @@ def build_catalog(folder, mod_roots=(), mod_sig=()):
             if key == 'bubbuls' and name in cave_obj:  # a Bubbul frog lives in a cave: open that cave
                 x, y, z, obj_hash = cave_obj[name]
             if x is not None:
-                item['map'] = links.totk_spot(x, y, z, obj_hash)
+                item['map'] = links.totk_spot(x, y, z, obj_hash, layer_of(x, y, z))
             if key in ('shrines', 'lightroots', 'caves', 'wells', 'chasms'):
                 item['guide'] = links.wiki(name)
             items.append(item)
@@ -174,8 +187,8 @@ def build_catalog(folder, mod_roots=(), mod_sig=()):
     wills = [o for o in objs if o[0] == 'Obj_SageWill' or o[6] == 'Obj_SageWill']
     for o in sorted(wills, key=lambda o: (o[4], o[2])):
         cats.setdefault("Sage's Wills", []).append(
-            {'name': "Sage's Will", 'flag': f'guid:{o[1]}', 'where': near(o[2], o[4]) + (' (Sky)' if o[3] > 1400 else ''),
-             'map': links.totk_spot(o[2], o[3], o[4], o[1])})
+            {'name': "Sage's Will", 'flag': f'guid:{o[1]}', 'where': near(o[2], o[4]) + (' (Sky)' if o[7] == 'Sky' else ''),
+             'map': links.totk_spot(o[2], o[3], o[4], o[1], o[7])})
 
     # quests (the game's own list; progress is the Step_<quest> flag, done when it reads Complete)
     for c in challenges:
@@ -190,7 +203,7 @@ def build_catalog(folder, mod_roots=(), mod_sig=()):
                 'guide': links.wiki(title)}
         if loc in marker_by_loc:
             o = marker_by_loc[loc]
-            item['map'] = links.totk_spot(o[2], o[3], o[4], o[1])
+            item['map'] = links.totk_spot(o[2], o[3], o[4], o[1], o[7])
         cats.setdefault(QUEST_KIND.get(c.get('Category'), 'Side quests'), []).append(item)
 
     # Dragon's Tears (the memories)

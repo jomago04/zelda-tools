@@ -12,9 +12,10 @@ def botw_spot(x, z, map_id=None):
 def totk_layer(y):
     return 'Depths' if y < -100 else 'Sky' if y > 1400 else 'Surface'
 
-def totk_spot(x, y, z, obj_hash=None):
-    """obj_hash: the object's 64-bit ID; objmap-totk finds it by ID alone."""
-    url = f'{TOTK_MAP}/z7,{x:.1f},{z:.1f},{totk_layer(y)}'
+def totk_spot(x, y, z, obj_hash=None, layer=None):
+    """obj_hash: the object's 64-bit ID; objmap-totk finds it by ID alone. layer: Surface/Sky/Depths when known
+    (from the map file the object sits in); otherwise guessed from the height."""
+    url = f'{TOTK_MAP}/z7,{x:.1f},{z:.1f},{layer or totk_layer(y)}'
     if obj_hash is not None:
         h = obj_hash if isinstance(obj_hash, str) else f'0x{obj_hash:016x}'
         url += f'?id=MainField,MainField,{h}'
