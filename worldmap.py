@@ -123,7 +123,14 @@ def make(game, cfg):
             cats.append({'name': c, 'icon': pics['cat'].get(c) or '', 'total': located,
                          'done': sum(1 for i in items if i[3] == ci and i[5])})
     wm_warps = warp_points(game, cat, sav, w, layers, spot)
-    wm = {'game': game, 'title': title, 'warps': wm_warps, 'scale': enemy_level(game, sav, w), 'layers': layers if game == 'totk' else ['surface'],
+    moon = None
+    if game == 'botw' and sav:
+        try:
+            b = t.blood_moon(sav)
+            moon = {'seconds': b['seconds'], 'tonight': b['nights'] == [1], 'started': b['left_plateau']}
+        except Exception:
+            moon = None
+    wm = {'game': game, 'title': title, 'warps': wm_warps, 'scale': enemy_level(game, sav, w), 'moon': moon, 'layers': layers if game == 'totk' else ['surface'],
           'progress': {'cats': cats, 'items': items}, 'world': f'world/{game}.json?v={int(w["built"])}',
           'saved': time.strftime('%b %d, %I:%M %p', time.localtime(sav.stat().st_mtime)) if sav else ''}
     v = max(int(f.stat().st_mtime) for f in (HERE / 'web').rglob('*.*'))

@@ -32,7 +32,7 @@
     <div class="ropts"><span class="d">Travel</span><div class="seg" role="group" aria-label="Travel"><button type="button" data-w="walk" title="Walk the whole way: straight lines between stops">Walk</button><button type="button" data-w="free" title="Warp to a shrine or lightroot when that's closer than walking">Warp</button><button type="button" data-w="cost" title="Warp only when it saves more than this much walking">Warp if &gt;</button></div><label class="mini" id="rwcost" title="A warp has to save this much walking to be worth it"><input type="number" id="rwc" min="0" max="5000" step="50"> m</label></div>
     <div class="d" id="rwnote"></div>
     <div class="ropts"><button type="button" class="rb" id="rstart">Set start</button><span class="d" id="rstartlbl"></span></div>
-    <div class="ropts"><button type="button" class="rb go" id="rgo">Make route</button><button type="button" class="rb" id="rclear">Clear</button></div>
+    <div class="ropts"><button type="button" class="rb go" id="rgo" title="Route from where you are looking (or your start)">Make route</button><button type="button" class="rb" id="rbest" title="Search every layer for the shortest route that gets all of it">Best spot</button><button type="button" class="rb" id="rclear">Clear</button></div>
     <div id="rout"></div>
     <div id="rsaved"></div>`;
   $('progress').closest('section').before(box);
@@ -173,13 +173,8 @@
     if (loop && stops.length) step(start);
     return {legs, walk, warps: nw};
   }
-  function build() {
-    if (!world || !R.goals.length) return;
-    const li = W.layers.indexOf(M.layer);
-    const cands = candidates(li);
-    const c0 = map.getCenter();
-    const start = R.start && R.start.l === li ? {x: R.start.x, z: R.start.z} : {x: c0.lng, z: c0.lat};
-    // how many of each goal: a number, or everything there is in the area
+  // one route on layer li from a start spot. opt=false skips the untangling pass (used while comparing many starts)
+  function plan(li, start, cands, opt = true) {
     const total = R.goals.map((g, gi) => cands.reduce((s, c) => s + c.y[gi], 0));
     const want = R.goals.map((g, gi) => g.qty > 0 ? g.qty : total[gi]);
     const left = want.slice();
@@ -205,12 +200,68 @@
       stops.push(c);
       pos = c;
     }
-    twoOpt(start, stops, R.loop, T);
+    if (opt) twoOpt(start, stops, R.loop, T);
     const got = R.goals.map((g, gi) => stops.reduce((s, c) => s + c.y[gi], 0));
     const L_ = legsOf(start, stops, R.loop, T);
-    route = {level: myLevel(), layer: M.layer, start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps, warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g}))};
+    const met = Math.min(1, ...want.map((w, gi) => w > 0 ? got[gi] / w : 1));
+    const fee = R.warp === 'cost' ? Math.max(0, +R.warpCost || 0) : 0;
+    return {level: myLevel(), layer: W.layers[li], start, stops, got, want, total, dist: L_.walk, legs: L_.legs, warps: L_.warps,
+      warpOn: T.on, warpCount: T.count, goals: R.goals.map(g => ({...g})), met, cost: L_.walk + fee * L_.warps};
+  }
+  function build() {
+    if (!world || !R.goals.length) return;
+    const li = W.layers.indexOf(M.layer);
+    const cands = candidates(li);
+    const c0 = map.getCenter();
+    const start = R.start && R.start.l === li ? {x: R.start.x, z: R.start.z} : {x: c0.lng, z: c0.lat};
+    route = plan(li, start, cands);
     if (M.hideProgress) M.hideProgress();  // progress icons clutter a route; All brings them back
     out(); M.draw();
+  }
+  // the best place in the whole game for these goals: try the busiest spots on every layer as starts, keep the shortest route
+  // that gets everything (or the most of it). The other layers stay one click away.
+  function best(pick) {
+    if (!world || !R.goals.length) return;
+    const area = R.area; R.area = 'all';
+    const per = [];
+    W.layers.forEach((ln, li) => {
+      const cands = candidates(li);
+      if (!cands.length) return;
+      const want = R.goals.map((g, gi) => g.qty > 0 ? g.qty : cands.reduce((s, c) => s + c.y[gi], 0));
+      // busiest spots: how much of the goals lies within 500 m of each candidate (grid buckets keep this fast)
+      const G = 500, grid = new Map(), cell = (x, z) => Math.floor(x / G) + ',' + Math.floor(z / G);
+      cands.forEach(c => { const k = cell(c.x, c.z); (grid.get(k) || grid.set(k, []).get(k)).push(c); });
+      const score = c => {
+        const cx = Math.floor(c.x / G), cz = Math.floor(c.z / G);
+        let s = 0;
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) (grid.get((cx + a) + ',' + (cz + b)) || []).forEach(o => {
+          if (dist(o, c) <= G) o.y.forEach((v, gi) => { if (want[gi] > 0) s += Math.min(v, want[gi]) / want[gi]; });
+        });
+        return s;
+      };
+      const ranked = cands.map(c => [score(c), c]).sort((a, b) => b[0] - a[0]);
+      const seeds = [];
+      for (const [, c] of ranked) {
+        if (seeds.every(s => dist(s, c) > 1500)) seeds.push(c);
+        if (seeds.length >= 8) break;
+      }
+      let top = null;
+      seeds.forEach(sd => {
+        const r = plan(li, {x: sd.x, z: sd.z}, cands, false);
+        if (!top || r.met > top.met + 1e-6 || (Math.abs(r.met - top.met) < 1e-6 && r.cost < top.cost)) top = r;
+      });
+      if (top) per.push(plan(li, top.start, cands));  // untangle the winner
+    });
+    R.area = area;
+    if (!per.length) { route = {stops: []}; out(); return; }
+    per.sort((a, b) => (b.met - a.met) || (a.cost - b.cost));
+    const chosen = pick != null ? per.find(r => r.layer === pick) || per[0] : per[0];
+    chosen.alts = per.map(r => ({layer: r.layer, dist: r.dist, warps: r.warps, met: r.met, best: r === per[0]}));
+    chosen.bestRun = per;
+    route = chosen;
+    if (M.layer !== route.layer) M.setLayer(route.layer);
+    if (M.hideProgress) M.hideProgress();
+    out(); frame(); M.draw();
   }
   function twoOpt(start, s, loop, T) {
     const n = s.length;
@@ -264,6 +315,13 @@
         c.t === 'w' ? world.actors[world.objects[c.i][6] != null ? world.objects[c.i][6] : world.objects[c.i][4]][0] : '']),
       when: Date.now()};
   }
+  // BotW: killed enemies (and picked plants) come back at the blood moon, so say when that is
+  function moonNote() {
+    const m = W.moon;
+    if (!m || !m.started || !m.seconds || !route.goals.some(g => g.type !== 'cat')) return '';
+    const d = s => { const n = Math.round(s / 60); return n >= 60 ? `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, '0')}m` : `${n}m`; };
+    return `<div class="rmoon">What you clear on this route comes back at the next blood moon: ${m.tonight ? 'tonight, ' : ''}in ${m.seconds.map(d).join(' or ')} of play.</div>`;
+  }
   function out() {
     const el = $('rout');
     if (!route) { el.innerHTML = ''; return; }
@@ -278,12 +336,21 @@
       ? `<div class="rlvl">Made at enemy level ${lvlText(route.level)}; you're at ${lvlText(now)}, so enemy colors and drops can differ. <button type="button" class="rb" id="rredo">Remake for my level</button></div>` : '';
     el.innerHTML = (route.name ? `<div class="rname">${esc(route.name)}</div>` : '') + lvlNote
       + `<div class="rsum"><b>${route.stops.length} stops</b> &middot; ${(route.dist / 1000).toFixed(1)} km on foot${route.warps ? ` &middot; ${route.warps} warp${route.warps > 1 ? 's' : ''}` : ''} on the ${esc(LN(route.layer))}${route.level != null ? ` &middot; enemy level ${lvlText(route.level)}` : ''}${route.goals.some(g => g.type === 'item') ? ' &middot; ~ = expected from drop chances' : ''}</div>`
+      + (route.alts && route.alts.length > 1 ? `<div class="ralts">${route.alts.map(a => `<button type="button" class="rb sm${a.layer === route.layer ? ' on' : ''}" data-alt="${a.layer}">${esc(LN(a.layer))} ${(a.dist / 1000).toFixed(1)} km${a.warps ? ' + ' + a.warps + ' warps' : ''}${a.met < 0.999 ? ' (' + Math.round(a.met * 100) + '%)' : ''}${a.best ? ' &middot; best' : ''}</button>`).join('')}</div>` : '')
       + `<ul class="rgot">${lines}</ul>`
+      + moonNote()
       + (short ? `<div class="none">Not enough ${R.area === 'view' ? 'in this view: zoom out or pick "Whole layer"' : 'on this layer within ' + R.max + ' stops'}.</div>` : '')
       + (route.lost ? `<div class="none">${route.lost} stop${route.lost > 1 ? 's' : ''} from the shared route aren't in your game (other mods?) and show as plain spots.</div>` : '')
       + `<ol class="rstops">${route.stops.map((c, k) => `<li data-k="${k}">${route.legs && route.legs[k] && route.legs[k].warp ? `<i class="rw">warp to ${esc(route.legs[k].warp.name)}</i>` : ''}<span>${esc(stopName(c))}</span><em>${c.y.map((v, gi) => v > 0 ? `+${fmt(v)} ${esc(route.goals[gi].label)}` : '').filter(Boolean).join(', ')}</em></li>`).join('')}</ol>`
       + `<div class="ropts"><input type="text" id="rname" placeholder="Name this route" maxlength="60" value="${esc(route.name || '')}"><button type="button" class="rb" id="rsave">Save</button><button type="button" class="rb" id="rshare" title="Get a code or file to send this route to someone">Share</button></div>`
       + '<div id="rsharebox"></div>';
+    el.querySelectorAll('[data-alt]').forEach(b => b.onclick = () => {
+      const r = route.bestRun.find(x => x.layer === b.dataset.alt);
+      if (!r) return;
+      r.alts = route.alts; r.bestRun = route.bestRun; route = r;
+      if (M.layer !== r.layer) M.setLayer(r.layer);
+      out(); frame(); M.draw();
+    });
     el.querySelectorAll('.rstops li').forEach(li => li.onclick = () => {
       const c = route.stops[+li.dataset.k];
       map.setView(L.latLng(c.z, c.x), Math.max(map.getZoom(), 2.5));
@@ -474,6 +541,7 @@
     });
   };
   $('rgo').onclick = () => { build(); frame(); };
+  $('rbest').onclick = () => best();
   $('rclear').onclick = () => { route = null; out(); M.draw(); };
   let t = null;
   $('rgoal').oninput = () => { clearTimeout(t); t = setTimeout(sugg, 120); };
@@ -492,7 +560,7 @@
     R.goals = list.filter(([n]) => names.has(n)).map(([n, q]) => ({type: 'item', key: n, label: n, qty: Math.max(1, Math.round(q) || 1), minp: 1}));
     R.area = 'all'; keep(); goalsUi(); optsUi();
     box.scrollIntoView({block: 'start'});
-    if (R.goals.length) { build(); frame(); }
+    if (R.goals.length) best();
     const missing = list.filter(([n]) => !names.has(n)).map(([n]) => n);
     if (missing.length) $('rout').insertAdjacentHTML('afterbegin', `<div class="none">Not found on the map: ${esc(missing.join(', '))} (bought in shops or from quests).</div>`);
   }

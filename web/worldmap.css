@@ -75,3 +75,5 @@ a.rb{text-decoration:none;display:inline-block}label.rb{cursor:pointer}.rb.sm{fo
 .car{width:16px;flex:none;background:none;border:0;color:var(--dim);cursor:pointer;font-size:11px;padding:0;line-height:1}
 .car:hover{color:inherit}.car:disabled{visibility:hidden}
 .sub .row{font-size:12px;padding:2px 4px}
+.ralts{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.ralts .rb.on{border-color:var(--gold,#d4b45a);color:inherit}
+.rmoon{font-size:12px;color:#d98b8b;margin:4px 0}
