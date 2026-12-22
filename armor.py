@@ -125,6 +125,13 @@ def build(game, sav):
     have = defaultdict(int)
     for a, c in s['materials']:
         have[a] += c
+    # recipes can name the world copy of a material (Item_Plant_J, Animal_Fish_X) while the bag holds Item_PlantGet_J,
+    # Item_FishGet_X: count the bag under both names. Lookup only, so nothing is counted twice.
+    for world_a, bag_a in game.aliases().items():
+        if bag_a in have and world_a not in have:
+            have[world_a] = have[bag_a]
+        elif world_a in have and bag_a not in have:
+            have[bag_a] = have[world_a]
     owned_ids = [a for a in s_armor(sav) if a in armor]
 
     def piece(a, owned):
