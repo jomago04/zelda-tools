@@ -1,0 +1,421 @@
+"""TotK armor upgrade tracker: every armor piece you own, what its next Great Fairy upgrade costs, what you are short,
+and the total shopping list (for your armor, or for every armor in the game). Reads your newest save.
+usage: python -I armor.py [--no-open]   (game folder from config.json, written by setup.py)
+
+Recipes come from the game's own EnhancementMaterialInfo table and upgrade chains from PouchActorInfo, read mod-first
+(totk.ini [mods] order) exactly like fuse.py, so mods that change upgrade costs (The Second Quest) are respected.
+Sets come from the game's PouchSort_ArmorSeries_* tags. Only reads; never changes the save or the game."""
+import html, json, struct, sys, time, webbrowser
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+from byml import parse  # noqa: E402
+from fuse import Game, newest, read_save  # noqa: E402
+from icons_tex import icons  # noqa: E402
+from murmur import murmur3  # noqa: E402
+
+SERIES = 'PouchSort_ArmorSeries_'
+PARTS = {'Head': 'Head', 'Upper': 'Body', 'Lower': 'Legs'}
+EFFECTS = {
+    'SwimSpeedUp': 'Swim speed up', 'AttackUp': 'Attack up', 'QuietnessUp': 'Stealth up', 'ResistBurn': 'Flame guard',
+    'AttackUpThunderstorm': 'Attack up in storms', 'MiasmaGuard': 'Gloom resistance', 'ClimbSpeedUp': 'Climb speed up',
+    'DivingMobilityUp': 'Skydive mobility', 'ResistCold': 'Cold resistance', 'ResistHot': 'Heat resistance',
+    'ResistElectric': 'Shock resistance', 'NotSlippy': 'Slip resistance', 'AttackUpHot': 'Attack up when hot',
+    'AttackUpCold': 'Attack up when cold', 'DecreaseZonauEnergy': 'Zonai charge up', 'NightGlow': 'Glow in the dark',
+    'LightEmission': 'Lights the way', 'RupeeGuard': 'Rupee padding', 'EnableUseSwordBeam': 'Sword beam',
+    'SandMoveUp': 'Sand speed up', 'SnowMoveUp': 'Snow speed up', 'ResistFreeze': 'Freeze resistance',
+    'ResitLightning': 'Lightning proof', 'ClimbSpeedUpOnlyHorizontaly': 'Sideways climb up',
+    'MaskBokoblin': 'Bokoblin disguise', 'MaskHorablin': 'Horriblin disguise', 'MaskMoriblin': 'Moblin disguise',
+    'MaskLizalfos': 'Lizalfos disguise', 'MaskLynel': 'Lynel disguise', 'MaskAll': 'Monster disguise',
+}
+SET_NAMES = {'Sage': 'Sage masks', 'NewHero': 'Champion / Memories', 'AncientHeroSoul': "Ancient Hero's Aspect",
+             'Ancient': 'Divine Helms', 'EnemyMusk': 'Monster masks', 'None': 'Other', '?': 'Other',
+             'Korok': 'Wild set', 'SkywardSword': 'Sky set', 'TwilightPrincess': 'Twilight set', 'WindWaker': 'Wind set',
+             'OcarinaOfTime': 'Time set', 'Zelda1': 'Hero set', 'BlueOoT': 'Zora Tunic set', 'RedOoT': 'Goron Tunic set',
+             'UnderGround': 'Depths set', 'Climb': "Climber's set", 'EarAcce': 'Earrings', 'HeadAcce': 'Circlets'}
+actor_of = lambda path: path.split('/')[-1].split('.')[0]
+
+
+def armor_tags(game):
+    """actor -> its PouchSort_ArmorSeries_ suffix, from the Tag table's bit matrix (one bit per actor x tag)"""
+    data, _ = game.file('RSDB/Tag.Product.143.rstbl.byml.zs')
+    t = parse(data)
+    paths, tags = t['PathList'], t['TagList']
+    n = struct.unpack_from('<I', data, t['BitTable'])[0]
+    bits = data[t['BitTable'] + 4: t['BitTable'] + 4 + n]
+    want = [(j, tg[len(SERIES):]) for j, tg in enumerate(tags) if tg.startswith(SERIES)]
+    out = {}
+    for i in range(len(paths) // 3):
+        a = paths[i * 3 + 1]
+        if not a.startswith('Armor_'):
+            continue
+        for j, s in want:
+            b = i * len(tags) + j
+            if bits[b >> 3] >> (b & 7) & 1:
+                out[a] = s
+                break
+    return out
+
+
+def set_name(series, pieces):
+    if series in SET_NAMES:
+        return SET_NAMES[series]
+    words = [pc.split() for pc in pieces if not pc.startswith('Armor_')]
+    if len(words) > 1:
+        pre = []
+        for ws in zip(*words):
+            if len(set(ws)) > 1:
+                break
+            pre.append(ws[0])
+        suf = []
+        for ws in zip(*[w[::-1] for w in words]):
+            if len(set(ws)) > 1:
+                break
+            suf.insert(0, ws[0])
+        while suf and suf[0] in ('of', 'the'):
+            suf.pop(0)
+        name = ' '.join(pre) or ' '.join(suf)
+        if name:
+            return name.strip() + ' set'
+    if len(words) == 1:
+        return ' '.join(words[0])
+    return ''.join(' ' + c if c.isupper() else c for c in series).strip()
+
+
+def rupees(sav):
+    d = Path(sav).read_bytes()
+    te, h = struct.unpack_from('<I', d, 8)[0], murmur3(b'PlayerStatus.CurrentRupee')
+    for off in range(0x20, te, 8):
+        k, v = struct.unpack_from('<II', d, off)
+        if k == h:
+            return v
+    return None
+
+
+def build(game, sav):
+    pouch, pouch_src = game.table('PouchActorInfo')
+    recipes, rec_src = game.table('EnhancementMaterialInfo')
+    names, names_src = game.names()
+    series = armor_tags(game)
+    name = lambda a: names.get(a) or names.get(a.removesuffix('_B')) or f'{a} (no in-game name)'
+    armor = {a: r for a, r in pouch.items() if a.startswith('Armor_') and 'ArmorRank' in r}
+    nxt = {a: actor_of(r['ArmorNextRankActor']) for a, r in armor.items() if r.get('ArmorNextRankActor')}
+    nxt = {a: b for a, b in nxt.items() if b in armor}  # the mod leaves one dangling link (Armor_022_Head -> _2)
+    # hood-down copies (_B) have their own chain; don't let them hijack the normal one
+    prev = {b: a for a, b in nxt.items() if a.endswith('_B') == b.endswith('_B')}
+
+    def chain(a):
+        """whole upgrade chain the piece belongs to, base first"""
+        while a in prev:
+            a = prev[a]
+        out = [a]
+        while out[-1] in nxt and nxt[out[-1]] not in out:
+            out.append(nxt[out[-1]])
+        return out
+
+    def cost(a):
+        r = recipes.get(f'Work/Actor/{a}.engine__actor__ActorParam.gyml')
+        if not r:
+            return None
+        return {'items': [(actor_of(i['Actor']), i['Number']) for i in r.get('Items', [])], 'price': r.get('Price', 0)}
+
+    s = read_save(sav)
+    have = defaultdict(int)
+    for a, c in s['materials']:
+        have[a] += c
+    owned_ids = [a for a in s_armor(sav) if a in armor]
+
+    def piece(a, owned):
+        ch = chain(a)
+        pos = ch.index(a)
+        steps = [cost(x) for x in ch[pos:-1]]
+        part = next((v for k, v in PARTS.items() if f'_{k}' in a), '')
+        r = armor[a]
+        return {'id': a, 'name': name(a), 'part': part, 'owned': owned, 'stars': pos, 'max': len(ch) - 1,
+                'def': r.get('EquipmentPerformance', 0), 'def_max': armor[ch[-1]].get('EquipmentPerformance', 0),
+                'effect': EFFECTS.get(r.get('ArmorEffectType'), r.get('ArmorEffectType') or ''),
+                'next': steps[0] if steps else None, 'rest': [st for st in steps if st],
+                'series': series.get(a) or series.get(ch[0]) or '?', 'base': ch[0].removesuffix('_B')}
+
+    owned = [piece(a, True) for a in owned_ids]
+    owned_bases = {pc['base'] for pc in owned}
+    # every upgradable piece in the game you don't have yet (hood-down _B copies and dupes left out)
+    missing = [piece(a, False) for a in armor if a not in prev and a in nxt and not a.endswith('_B')
+               and a.removesuffix('_B') not in owned_bases]
+    # alternate copies of the same piece (conversion targets, the mod's _2 versions) count as one piece
+    seen = {(pc['name'], pc['part']) for pc in owned if pc['max']}
+    uniq = []
+    for pc in sorted(missing, key=lambda pc: -pc['max']):
+        if (pc['name'], pc['part']) not in seen:
+            seen.add((pc['name'], pc['part']))
+            uniq.append(pc)
+    missing = uniq
+    # pieces with no in-game name that you don't own are unfinished leftovers in the game files (can't be obtained)
+    missing = [pc for pc in missing if not pc['name'].endswith('(no in-game name)')]
+
+    sets = defaultdict(list)
+    for pc in owned + missing:
+        sets[pc['series']].append(pc)
+    out_sets = []
+    for k, pcs in sets.items():
+        order = {'Head': 0, 'Body': 1, 'Legs': 2}
+        pcs.sort(key=lambda pc: (not pc['owned'], order.get(pc['part'], 3), pc['name']))
+        out_sets.append({'key': k, 'name': set_name(k, sorted({pc['name'] for pc in pcs})), 'pieces': pcs})
+    out_sets.sort(key=lambda st: (not any(pc['owned'] for pc in st['pieces']), st['name'].lower()))
+
+    def total(pieces, steps):
+        need, price = defaultdict(int), 0
+        for pc in pieces:
+            for st in steps(pc):
+                price += st['price']
+                for a, n in st['items']:
+                    need[a] += n
+        return need, price
+
+    totals = {
+        'next': total(owned, lambda pc: [pc['next']] if pc['next'] else []),
+        'owned': total(owned, lambda pc: pc['rest']),
+        'all': total(owned + missing, lambda pc: pc['rest']),
+    }
+    mats = {a for need, _ in totals.values() for a in need}
+
+    def mat_name(a):
+        """a recipe can name an item that doesn't exist (a typo in a mod): say so, with the closest real item"""
+        if a in pouch or not name(a).endswith('(no in-game name)'):
+            return name(a)
+        import difflib
+        near = difflib.get_close_matches(a, list(pouch), n=1, cutoff=0.8)
+        guess = name(near[0]) if near and not name(near[0]).endswith(')') else a
+        return f'{guess}? (the mod\'s recipe names an item that doesn\'t exist, so this upgrade may be impossible)'
+    try:  # pictures from the game files (mod first); the page works without them
+        pics = icons(game, [pc['id'] for pc in owned + missing] + [pc['base'] for pc in owned + missing] + list(mats))
+    except Exception:  # noqa: BLE001
+        pics = {}
+    for pc in owned + missing:
+        pc['icon'] = pics.get(pc['id']) or pics.get(pc['base'])
+    return {'sets': out_sets, 'owned': owned, 'have': dict(have), 'totals': totals, 'rupees': rupees(sav), 'pics': pics,
+            'mat_names': {a: mat_name(a) for a in mats | set(have)},
+            'sources': {'recipes': rec_src, 'upgrade chains': pouch_src, 'names': names_src},
+            'mods': [n for n, _ in game.mods]}
+
+
+def s_armor(sav):
+    d = Path(sav).read_bytes()
+    te, h = struct.unpack_from('<I', d, 8)[0], murmur3(b'Pouch.Armor.Content.Name')
+    for off in range(0x20, te, 8):
+        k, v = struct.unpack_from('<II', d, off)
+        if k == h:
+            n = struct.unpack_from('<I', d, v)[0]
+            return [x for x in (d[v + 4 + i * 64: v + 68 + i * 64].split(b'\0')[0].decode() for i in range(n)) if x]
+    return []
+
+
+PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>%(title)s</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#14171a;--card:#1d2226;--line:#2c3338;--text:#e8e6df;--dim:#9aa3a8;--good:#7bc47f;--gold:#d4b45a;--short:#e7a07f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,sans-serif}
+header{padding:24px 28px 8px}h1{margin:0;font-size:24px}.sub{color:var(--dim);font-size:13px;margin-top:4px}
+.stats{display:flex;gap:10px;flex-wrap:wrap;padding:6px 28px 4px}.stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px}
+.stat b{display:block;font-size:20px}.stat span{color:var(--dim);font-size:12px}
+.stat.glow{border-color:#5fae67;background:#1c2b20;cursor:pointer;animation:glow 2.4s ease-in-out infinite}
+.stat.glow b{color:var(--good)}.stat.glow span{color:#a9d8ad}
+@keyframes glow{0%%,100%%{box-shadow:0 0 6px 1px rgba(123,196,127,.35)}50%%{box-shadow:0 0 16px 4px rgba(123,196,127,.7)}}
+.tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 28px;position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)}
+input[type=search]{background:var(--card);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:6px;width:280px}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}.seg button{background:var(--card);color:var(--dim);border:0;padding:6px 12px;cursor:pointer;font:inherit;font-size:14px}
+.seg button.on{background:#2f3a40;color:var(--text)}
+section{margin:14px 28px;background:var(--card);border:1px solid var(--line);border-radius:8px}
+section>h2{margin:0;padding:12px 14px;font-size:16px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
+section>h2 span{color:var(--dim);font-weight:normal;font-size:14px}section.closed .body{display:none}
+.body{padding:0 14px 12px;overflow-x:auto}.note{color:var(--dim);font-size:13px;margin:0 0 8px}
+table{border-collapse:collapse;width:100%%;font-size:14px}th{text-align:left;color:var(--dim);font-weight:normal;font-size:12px;padding:4px 8px;border-bottom:1px solid var(--line)}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
+.n{font-weight:600}.d{color:var(--dim);font-size:12px}.ok{color:var(--good)}.sh{color:var(--short)}.num{text-align:right;white-space:nowrap}
+.stars{color:var(--gold);letter-spacing:1px;white-space:nowrap}.stars i{color:#3a4348;font-style:normal}
+.m{display:inline-block;border-radius:4px;padding:1px 6px;margin:1px 3px 2px 0;font-size:12px;background:#283036;white-space:nowrap}
+.m.ok{background:#1f3324}.m.sh{background:#3a2a22}
+td>.m{display:flex;align-items:center;width:fit-content;margin:0 0 3px}td>.m:last-child{margin-bottom:0}.rp{display:block;margin-top:1px}
+.m .c{margin-left:8px;font-variant-numeric:tabular-nums;opacity:.9}
+img.mi{width:18px;height:18px;vertical-align:-4px;margin-right:4px}img.li{width:26px;height:26px;vertical-align:-8px;margin-right:8px}
+.pc{display:flex;gap:10px;align-items:center}.pi{width:44px;height:44px;flex:none;border-radius:6px;background:#161a1d}
+.badge{display:inline-block;font-size:11px;border-radius:4px;padding:0 6px;margin-left:6px;vertical-align:1px}
+.badge.ready{background:#1f3324;color:var(--good)}.badge.maxed{background:#33301f;color:var(--gold)}.badge.no{background:#283036;color:var(--dim)}
+body.hide-next .c-next,body.hide-max .c-max{display:none}tr.missing td{opacity:.55}tr.tot td{border-top:1px solid #3a4348;border-bottom:0;background:#191d20;padding-top:9px}table.fixed{table-layout:fixed}.setbar{display:inline-block;width:70px;height:5px;background:var(--line);border-radius:3px;vertical-align:middle;margin-left:6px;overflow:hidden}
+.setbar b{display:block;height:100%%;background:var(--gold)}
+body[data-scope=next] .s-owned,body[data-scope=next] .s-all,body[data-scope=owned] .s-next,body[data-scope=owned] .s-all,body[data-scope=all] .s-next,body[data-scope=all] .s-owned{display:none}
+body[data-show=owned] tr.missing,body[data-show=ready] tr.notready{display:none}
+body[data-show=owned] section.noowned,body[data-show=ready] section.noready{display:none}
+</style></head><body>
+<header><h1>%(title)s</h1><div class="sub">%(sub)s</div></header>
+<div class="stats">%(stats)s</div>
+<div class="tools"><input type="search" id="q" placeholder="Search a set, piece or material">
+<span class="d">Show</span><div class="seg" id="show"><button data-v="owned">My armor</button><button data-v="ready">Ready now</button><button data-v="all">Every set</button></div>
+<span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>
+<span class="d">Columns</span><div class="seg" id="cols"><button data-c="next">Next upgrade</button><button data-c="max">To max</button></div></div>
+%(sections)s
+<script>
+const q=document.getElementById('q');
+q.oninput=()=>{const t=q.value.toLowerCase();
+ document.querySelectorAll('section.set').forEach(s=>{const hit=!t||s.querySelector('h2').textContent.toLowerCase().includes(t);let any=hit;
+  s.querySelectorAll('tbody tr').forEach(r=>{const m=hit||r.textContent.toLowerCase().includes(t);r.style.display=m?'':'none';any=any||m});
+  s.style.display=any?'':'none';if(t&&any)s.classList.remove('closed')});
+ document.querySelectorAll('section.list tbody tr').forEach(r=>{r.style.display=(!t||r.textContent.toLowerCase().includes(t))?'':'none'})};
+// remember which sections you opened or closed (kept across refreshes)
+const OPEN=JSON.parse(localStorage.getItem('armorOpen')||'{}');const title=h=>h.firstChild.textContent.trim();
+document.querySelectorAll('section>h2').forEach(h=>{const k=title(h);if(k in OPEN)h.parentElement.classList.toggle('closed',!OPEN[k]);
+ h.onclick=()=>{const c=h.parentElement.classList.toggle('closed');OPEN[k]=!c;localStorage.setItem('armorOpen',JSON.stringify(OPEN))}});
+function seg(id,key,def){const el=document.getElementById(id);const set=v=>{document.body.dataset[key]=v;localStorage.setItem('armor_'+key,v);
+ el.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))};
+ el.querySelectorAll('button').forEach(b=>b.onclick=()=>set(b.dataset.v));set(localStorage.getItem('armor_'+key)||def)}
+seg('show','show','owned');seg('scope','scope','next');
+const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySelector('#show button[data-v=ready]').click();
+document.querySelectorAll('#cols button').forEach(b=>{const k='armor_col_'+b.dataset.c,set=on=>{document.body.classList.toggle('hide-'+b.dataset.c,!on);b.classList.toggle('on',on);localStorage.setItem(k,on?'1':'0')};
+ set(localStorage.getItem(k)!=='0');b.onclick=()=>set(document.body.classList.contains('hide-'+b.dataset.c))});
+</script></body></html>
+"""
+
+e = html.escape
+
+
+def stars(n, mx):
+    if not mx:
+        return '<span class="d">no upgrades</span>'
+    return f'<span class="stars">{"&#9733;" * n}<i>{"&#9733;" * (mx - n)}</i></span>'
+
+
+def build_page(p, sav):
+    have, mname, pics = p['have'], p['mat_names'], p['pics']
+    img = lambda a, cls='': f'<img class="{cls}" src="{pics[a]}" alt="" loading="lazy">' if a and a in pics else ''
+
+    def chip(a, n):
+        h = have.get(a, 0)
+        cls = 'ok' if h >= n else 'sh'
+        return f'<span class="m {cls}">{img(a, "mi")}{e(mname.get(a, a))}<span class="c">{h}/{n}</span></span>'
+
+    def chips(items):
+        """materials you're short on first (orange), then the ones you have enough of (green), each by name"""
+        return ''.join(chip(a, n) for a, n in sorted(items, key=lambda x: (have.get(x[0], 0) >= x[1], mname.get(x[0], x[0]))))
+
+    def can(st):
+        return st and all(have.get(a, 0) >= n for a, n in st['items'])
+
+    sections = []
+    # shopping list, one tbody per scope
+    labels = {'next': 'the next upgrade of every piece you own', 'owned': 'maxing every piece you own',
+              'all': 'maxing every upgradable piece in the game (yours plus the ones you haven\'t found)'}
+    bodies, counts = [], {}
+    for k, (need, price) in p['totals'].items():
+        rows = sorted(need.items(), key=lambda x: (-(max(0, x[1] - have.get(x[0], 0))), mname.get(x[0], x[0])))
+        counts[k] = sum(1 for a, n in rows if have.get(a, 0) < n)
+        tr = ''.join(f'<tr><td class="n">{img(a, "li")}{e(mname.get(a, a))}</td><td class="num">{have.get(a, 0)}</td><td class="num">{n}</td>'
+                     f'<td class="num {"ok" if have.get(a, 0) >= n else "sh"}">'
+                     f'{"done" if have.get(a, 0) >= n else "need " + str(n - have.get(a, 0)) + " more"}</td></tr>' for a, n in rows)
+        r = p['rupees']
+        money = (f'<tr><td class="n">Rupees</td><td class="num">{r if r is not None else "?"}</td><td class="num">{price}</td>'
+                 f'<td class="num {"ok" if r is not None and r >= price else "sh"}">'
+                 f'{"done" if r is not None and r >= price else "need " + str(price - (r or 0)) + " more"}</td></tr>') if price else ''
+        bodies.append(f'<tbody class="s-{k}"><tr><td colspan="4" class="d">Everything needed for {labels[k]}.</td></tr>{tr}{money}</tbody>')
+    shop = (f'<section class="list"><h2>Shopping list <span class="s-next">{counts["next"]} short</span>'
+                    f'<span class="s-owned">{counts["owned"]} short</span><span class="s-all">{counts["all"]} short</span></h2>'
+                    '<div class="body"><table><thead><tr><th>Material</th><th class="num">Have</th><th class="num">Need</th>'
+                    '<th class="num">Status</th></tr></thead>' + ''.join(bodies) + '</table></div></section>')  # goes last, after the sets
+
+    for st in p['sets']:
+        pcs = st['pieces']
+        own = [pc for pc in pcs if pc['owned']]
+        rows, ready_any = [], False
+        for pc in pcs:
+            ready = pc['owned'] and can(pc['next'])
+            ready_any |= bool(ready)
+            if not pc['max']:
+                badge, nxt = '<span class="badge no">can\'t upgrade</span>', '<span class="d">&mdash;</span>'
+            elif not pc['next']:
+                badge, nxt = '<span class="badge maxed">maxed</span>', '<span class="d">&mdash;</span>'
+            else:
+                badge = '<span class="badge ready">ready</span>' if ready else ''
+                nxt = chips(pc['next']['items'])
+                if pc['next']['price']:
+                    nxt += f'<span class="d rp">{pc["next"]["price"]} rupees</span>'
+                if pc['next'].get('fairy'):  # BotW: the nth star needs n Great Fairies freed
+                    f = pc['next']['fairy']
+                    nxt += f'<span class="d rp">needs {f} Great Fair{"y" if f == 1 else "ies"} freed</span>'
+            rest = defaultdict(int)
+            for s2 in pc['rest']:
+                for a, n in s2['items']:
+                    rest[a] += n
+            to_max = chips(rest.items()) if len(pc['rest']) > 1 else ''
+            if not pc['owned']:
+                badge = '<span class="badge no">not found yet</span>'
+            cls = ('' if pc['owned'] else 'missing') + ('' if ready else ' notready')
+            eff = f' &middot; {e(pc["effect"])}' if pc['effect'] else ''
+            pic = f'<img class="pi" src="{pc["icon"]}" alt="" loading="lazy">' if pc.get('icon') else '<span class="pi"></span>'
+            rows.append(f'<tr class="{cls.strip()}"><td><div class="pc">{pic}<div><span class="n">{e(pc["name"])}</span>{badge}'
+                        f'<div class="d">{e(pc["part"])}{eff}</div></div></div></td>'
+                        f'<td>{stars(pc["stars"], pc["max"])}</td>'
+                        f'<td class="num">{pc["def"]}<span class="d"> / {pc["def_max"]}</span></td>'
+                        f'<td class="c-next">{nxt}</td><td class="c-max">{to_max or "<span class=d>&mdash;</span>"}</td></tr>')
+        # set total: what the next upgrade of every piece you own in this set adds up to (and everything to max)
+        ups = [pc for pc in own if pc['next']]
+        foot = ''
+        if ups:
+            nxt_sum, max_sum, price, max_price = defaultdict(int), defaultdict(int), 0, 0
+            for pc in ups:
+                price += pc['next']['price']
+                for a, n in pc['next']['items']:
+                    nxt_sum[a] += n
+                for s2 in pc['rest']:
+                    max_price += s2['price']
+                    for a, n in s2['items']:
+                        max_sum[a] += n
+            all_ok = all(have.get(a, 0) >= n for a, n in nxt_sum.items())
+            badge = '<span class="badge ready">enough for all</span>' if all_ok and len(ups) > 1 else ''
+            rp = lambda n: f'<span class="d rp">{n} rupees</span>' if n else ''
+            foot = (f'<tfoot><tr class="tot"><td><span class="n">Set total</span>{badge}'
+                    f'<div class="d">next upgrade of the {len(ups)} piece{"s" if len(ups) > 1 else ""} you own</div></td><td></td><td></td>'
+                    f'<td class="c-next">{chips(nxt_sum.items())}{rp(price)}</td>'
+                    f'<td class="c-max">{chips(max_sum.items())}{rp(max_price)}</td></tr></tfoot>')
+        total_stars = sum(pc['max'] for pc in pcs) or 1
+        done_stars = sum(pc['stars'] for pc in own)
+        pct = round(100 * done_stars / total_stars)
+        cls = 'set' + ('' if own else ' noowned') + ('' if ready_any else ' noready')
+        sections.append(f'<section class="{cls}"><h2>{e(st["name"])} <span>{len(own)}/{len(pcs)} pieces &middot; '
+                        f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i></span></h2>'
+                        '<div class="body"><table class="fixed"><thead><tr><th style="width:24%">Piece</th><th style="width:8%">Stars</th><th class="num" style="width:7%">Defense</th>'
+                        '<th class="c-next">Next upgrade (have/need)</th><th class="c-max">Everything to max</th></tr></thead><tbody>'
+                        + ''.join(rows) + '</tbody>' + foot + '</table></div></section>')
+
+    owned = p['owned']
+    ready = sum(1 for pc in owned if can(pc['next']))
+    maxed = sum(1 for pc in owned if pc['max'] and not pc['next'])
+    glow = lambda k, v: ' glow" title="Something is ready: visit a Great Fairy. Click to show only those.' if k == 'ready to upgrade' and v else ''
+    stats = ''.join(f'<div class="stat{glow(k, v)}"><b>{v}</b><span>{k}</span></div>' for k, v in (
+        ('pieces owned', len(owned)), ('ready to upgrade', ready), ('maxed', maxed),
+        ('rupees', p['rupees'] if p['rupees'] is not None else '?')))
+    mods = ', '.join(p['mods']) or 'none'
+    src = ', '.join(f'{k} from {v}' for k, v in p['sources'].items())
+    when = time.strftime('%Y-%m-%d %H:%M', time.localtime(Path(sav).stat().st_mtime))
+    note = p.get('note', 'Each star also needs its Great Fairy freed (one fairy per star).')
+    sub = (f'Mods: {e(mods)} &middot; {e(src)} &middot; {e(Path(sav).parent.name)} saved {when}. '
+           f'{note} "Ready" checks each piece on its own, so two ready pieces can need the same materials.')
+    return PAGE % {'title': p.get('title', 'TotK armor upgrades'), 'sub': sub, 'stats': stats,
+                   'sections': '\n'.join(sections + [shop])}
+
+
+if __name__ == '__main__':
+    cfg = json.loads((HERE / 'config.json').read_text())
+    if 'totk' not in cfg:
+        raise SystemExit('TotK is not set up. Run setup.py.')
+    folder = Path(cfg['totk'])
+    sav = newest(folder)
+    p = build(Game(folder), sav)
+    out = HERE / 'totk-armor.html'
+    out.write_text(build_page(p, sav), encoding='utf-8')
+    ready = sum(1 for pc in p['owned'] if pc['next'] and all(p['have'].get(a, 0) >= n for a, n in pc['next']['items']))
+    print(f'Read {sav}\nMods: {", ".join(p["mods"]) or "none"}\n{len(p["owned"])} pieces owned, {ready} ready to upgrade, '
+          f'{len(p["sets"])} sets\n{out}')
+    if '--no-open' not in sys.argv:
+        webbrowser.open(out.as_uri())

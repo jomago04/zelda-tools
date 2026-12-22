@@ -75,4 +75,6 @@ if __name__ == '__main__':
     sav, (summary, link) = link_for(game, cfg)
     print(f'Read {sav}\n{summary}\n{link}')
     if '--print' not in sys.argv:
-        webbrowser.open(launcher(game, link).as_uri())
+        page = launcher(game, link)
+        if '--no-open' not in sys.argv:  # --no-open: just write cooking-<game>.html (the Zelda Tools app uses this)
+            webbrowser.open(page.as_uri())
