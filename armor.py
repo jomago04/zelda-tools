@@ -244,9 +244,9 @@ img.mi{width:18px;height:18px;vertical-align:-4px;margin-right:4px}img.li{width:
 .pc{display:flex;gap:10px;align-items:center}.pi{width:44px;height:44px;flex:none;border-radius:6px;background:#161a1d}
 .badge{display:inline-block;font-size:11px;border-radius:4px;padding:0 6px;margin-left:6px;vertical-align:1px}
 .badge.ready{background:#1f3324;color:var(--good)}.badge.maxed{background:#33301f;color:var(--gold)}.badge.no{background:#283036;color:var(--dim)}
-body.hide-next .c-next,body.hide-max .c-max{display:none}tr.missing td{opacity:.55}tr.tot td{border-top:1px solid #3a4348;border-bottom:0;background:#191d20;padding-top:9px}table.fixed{table-layout:fixed}.setbar{display:inline-block;width:70px;height:5px;background:var(--line);border-radius:3px;vertical-align:middle;margin-left:6px;overflow:hidden}
+section.hide-next .c-next,section.hide-max .c-max{display:none}.setcols{display:flex;justify-content:flex-end;gap:6px;align-items:center;margin:0 0 6px}.setcols .seg button{padding:3px 10px;font-size:12px}tr.missing td{opacity:.55}tr.tot td{border-top:1px solid #3a4348;border-bottom:0;background:#191d20;padding-top:9px}table.fixed{table-layout:fixed}.setbar{display:inline-block;width:70px;height:5px;background:var(--line);border-radius:3px;vertical-align:middle;margin-left:6px;overflow:hidden}
 .setbar b{display:block;height:100%%;background:var(--gold)}
-tr.tier td{background:#16191b;padding:10px 12px;border-bottom:0}body.hide-tiers tr.tier{display:none}
+tr.tier td{background:#16191b;padding:10px 12px;border-bottom:0}section.hide-tiers tr.tier{display:none}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .tc{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:8px 10px;background:#1b2024;border-radius:6px;min-width:0}
 .tc.all{background:#20262a;box-shadow:inset 0 0 0 1px #3a4348}.tc .th{width:100%%;padding-bottom:6px;margin-bottom:3px;border-bottom:1px solid #2c3438}
@@ -259,8 +259,7 @@ body[data-show=owned] section.noowned,body[data-show=ready] section.noready{disp
 <div class="stats">%(stats)s</div>
 <div class="tools"><input type="search" id="q" placeholder="Search a set, piece or material">
 <span class="d">Show</span><div class="seg" id="show"><button data-v="owned">My armor</button><button data-v="ready">Ready now</button><button data-v="all">Every set</button></div>
-<span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div>
-<span class="d">Columns</span><div class="seg" id="cols"><button data-c="next">Next upgrade</button><button data-c="max">To max</button><button data-c="tiers">Set totals</button></div></div>
+<span class="d">Shopping list for</span><div class="seg" id="scope"><button data-v="next">Next upgrade</button><button data-v="owned">Max my armor</button><button data-v="all">Max everything</button></div></div>
 %(sections)s
 <script>
 const q=document.getElementById('q');
@@ -278,12 +277,14 @@ function seg(id,key,def){const el=document.getElementById(id);const set=v=>{docu
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>set(b.dataset.v));set(localStorage.getItem('armor_'+key)||def)}
 seg('show','show','owned');seg('scope','scope','next');
 const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySelector('#show button[data-v=ready]').click();
-document.querySelectorAll('#cols button').forEach(b=>{const k='armor_col_'+b.dataset.c,set=on=>{document.body.classList.toggle('hide-'+b.dataset.c,!on);b.classList.toggle('on',on);localStorage.setItem(k,on?'1':'0')};
- set(localStorage.getItem(k)!=='0');b.onclick=()=>{set(document.body.classList.contains('hide-'+b.dataset.c));fitTiers()}});
-// the set totals panel spans every column that is showing, so the table keeps its shape
-function fitTiers(){const v=['next','max'].filter(c=>!document.body.classList.contains('hide-'+c)).length;
- document.querySelectorAll('tr.tier').forEach(r=>{r.cells[0].colSpan=3+v})}
-fitTiers();
+// column buttons per set (Next upgrade, To max, Set totals), remembered per set across refreshes
+const COLS=JSON.parse(localStorage.getItem('armorCols')||'{}');
+function fitTiers(s){const v=['next','max'].filter(c=>!s.classList.contains('hide-'+c)).length;  // the totals panel spans the columns showing
+ s.querySelectorAll('tr.tier').forEach(r=>{r.cells[0].colSpan=3+v})}
+document.querySelectorAll('section.set').forEach(s=>{const k=title(s.querySelector('h2')),st=COLS[k]||{};
+ s.querySelectorAll('.setcols button').forEach(b=>{const c=b.dataset.c,set=on=>{s.classList.toggle('hide-'+c,!on);b.classList.toggle('on',on)};
+  set(st[c]!==false);b.onclick=()=>{const on=s.classList.contains('hide-'+c);set(on);(COLS[k]=COLS[k]||{})[c]=on;
+   localStorage.setItem('armorCols',JSON.stringify(COLS));fitTiers(s)}});fitTiers(s)});
 </script></body></html>
 """
 
@@ -417,7 +418,9 @@ def build_page(p, sav):
         cls = 'set' + ('' if own else ' noowned') + ('' if ready_any else ' noready')
         sections.append(f'<section class="{cls}"><h2>{e(st["name"])} <span>{len(own)}/{len(pcs)} pieces &middot; '
                         f'{done_stars}/{total_stars} stars<i class="setbar"><b style="width:{pct}%"></b></i></span></h2>'
-                        '<div class="body"><table class="fixed"><thead><tr><th style="width:24%">Piece</th><th style="width:8%">Stars</th><th class="num" style="width:7%">Defense</th>'
+                        '<div class="body">' + ('<div class="setcols"><span class="d">Show</span><div class="seg"><button data-c="next">Next upgrade</button>'
+                        '<button data-c="max">To max</button>' + ('<button data-c="tiers">Set totals</button>' if foot else '') + '</div></div>'
+                        if any(pc['max'] for pc in pcs) else '') + '<table class="fixed"><thead><tr><th style="width:24%">Piece</th><th style="width:8%">Stars</th><th class="num" style="width:7%">Defense</th>'
                         '<th class="c-next">Next upgrade (have/need)</th><th class="c-max">Everything to max</th></tr></thead><tbody>'
                         + ''.join(rows) + '</tbody>' + foot + '</table></div></section>')
 
