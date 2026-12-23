@@ -14,7 +14,7 @@ BotW
 
 The cache is rebuilt when the game files, the mod list or this file's VERSION change.
 """
-import json, re, sys, time
+import hashlib, json, os, re, sys, time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -348,6 +348,21 @@ def _botw(folder):
 
 
 # ---------------------------------------------------------------- cache
+def _files(root):
+    """short fingerprint of every file under a mod folder (name, size, time): a folder's own time misses changes deeper in"""
+    h = hashlib.sha1()
+    for d, dirs, names in os.walk(root):
+        dirs.sort()
+        for n in sorted(names):
+            p = os.path.join(d, n)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            h.update(f'{os.path.relpath(p, root)}|{st.st_size}|{int(st.st_mtime)}\n'.encode('utf-8', 'replace'))
+    return h.hexdigest()[:16]
+
+
 def _stamp(game, folder):
     """changes when the game files or mods do (mtimes of the mod folders and the files we read)"""
     f = Path(folder)
@@ -358,8 +373,10 @@ def _stamp(game, folder):
         if mods.is_dir():
             parts += [f'{d.name}:{int(d.stat().st_mtime)}' for d in sorted(mods.iterdir())]
     else:
-        log = f / 'savagewind.log'
-        parts += [str(int(log.stat().st_mtime)) if log.exists() else '', str(int((f / 'extracted').stat().st_mtime)) if (f / 'extracted').exists() else '']
+        # which mods are active and the files in them; not the log's own time, the game writes to it the whole time it runs
+        from botw_armor import BotW
+        parts += [f'{root}:{_files(root)}' for _, root in BotW(f).mods]
+        parts += [str(int((f / 'extracted').stat().st_mtime)) if (f / 'extracted').exists() else '']
     return '|'.join(parts)
 
 
