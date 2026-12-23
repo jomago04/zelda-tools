@@ -290,6 +290,7 @@ function fillStrip(n){
   t.append(b,c);P.strip.appendChild(t)});
  const add=el('button','tadd');add.type='button';add.innerHTML='+';add.title='Open a tab here';add.setAttribute('aria-label','Open a tab in this pane');
  add.onclick=e=>{e.stopPropagation();menu(n,add)};P.strip.appendChild(add)}
+const live=f=>{try{return !!(f.dataset.ready&&f.contentWindow.WMAP&&f.contentWindow.WMAP.update)}catch(e){return false}};
 function showActive(n){
  const P=n._el;if(!P)return;const x=n.tabs[n.a];
  P.body.querySelectorAll('iframe').forEach(f=>{f.style.display='none'});
@@ -304,6 +305,8 @@ function showActive(n){
  let f=frames.get(fkey(x));
  if(!f||f.parentNode!==P.body){f=el('iframe');f.title=GAMES[x.g].title+' '+label(x);f.addEventListener('load',()=>{f.dataset.ready='1';skin(f)});P.body.appendChild(f);frames.set(fkey(x),f)}
  f.style.display='';
+ // an open map takes the new save in place: no reload, so the view and route stay put
+ if(f.dataset.url!==url&&live(f)){f.dataset.url=url;f.contentWindow.WMAP.update(url).catch(()=>{if(f.dataset.url===url){f.dataset.ready='';f.src=url}});return}
  if(f.dataset.url!==url){keep(f,f.dataset.url&&f.dataset.url.split('?')[0]===url.split('?')[0]);f.dataset.url=url;f.dataset.ready='';f.src=url}}
 function activate(n,i){n.a=i;D.last=n.tabs[i]&&n.tabs[i].g;if(D.last)localStorage.setItem('hubGame',D.last);save();fillStrip(n);showActive(n)}
 function closeTab(n,i){
@@ -406,7 +409,7 @@ async function poll(){try{st=await (await fetch('/api/status')).json()}catch(e){
   if(seen[g]!==s.built_at){seen[g]=s.built_at;
    leaves(D.root).forEach(l=>{if(!l.tabs.some(x=>x.g===g))return;
     // hidden tabs of this game rebuild when next shown; the shown one reloads now
-    l.tabs.forEach((x,i)=>{if(x.g===g)framesOf(x).forEach(([k,f])=>{if(i!==l.a||k!==fkey(x)){f.remove();frames.delete(k)}})});
+    l.tabs.forEach((x,i)=>{if(x.g===g)framesOf(x).forEach(([k,f])=>{if((i!==l.a||k!==fkey(x))&&!live(f)){f.remove();frames.delete(k)}})});
     fillStrip(l);showActive(l)})}
   if(auto.checked&&s.stale&&!s.building&&s.save_age>4&&openGames().includes(g))refresh(g)}
  render()}

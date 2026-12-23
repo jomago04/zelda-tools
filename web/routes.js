@@ -9,7 +9,7 @@
   const W = M.W, P = M.P, map = M.map;
   const $ = id => document.getElementById(id);
   const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-  const KEY = 'wm_route_' + W.game, SAVES = 'wm_routes_' + W.game;
+  const KEY = 'wm_route_' + W.game, SAVES = 'wm_routes_' + W.game, NOW = 'wm_routenow_' + W.game;
   const R = Object.assign({goals: [], area: 'view', loop: false, max: 60, start: null, warp: 'walk', warpCost: 300}, JSON.parse(localStorage.getItem(KEY) || '{}'));
   const keep = () => localStorage.setItem(KEY, JSON.stringify({goals: R.goals, area: R.area, loop: R.loop, max: R.max, start: R.start, warp: R.warp, warpCost: R.warpCost}));
   let route = null;     // {layer, start, stops: [{t, i, x, z, gets: [[goalIdx, amount]]}], got: [..], dist}
@@ -353,12 +353,35 @@
   const myLevel = () => (W.scale ? W.scale.power : null);
   const lvlText = v => v == null ? '' : `${W.scale && W.scale.estimate ? '~' : ''}${Math.round(v)}`;
   // routes are kept by position + name (not the map's internal numbers), so they survive other mods and other saves
-  function pack(name) {
+  function pack(name, route_ = route) {
+    const route = route_;
     return {zt: 'route', v: 2, game: W.game, name, layer: route.layer, start: {x: route.start.x, z: route.start.z},
       loop: R.loop, warp: R.warp, warpCost: R.warpCost, level: route.level, goals: route.goals.map(g => ({...g})),
       stops: route.stops.map(c => [c.t, Math.round(c.x * 10) / 10, Math.round(c.z * 10) / 10, stopName(c),
         c.t === 'w' ? world.actors[world.objects[c.i][6] != null ? world.objects[c.i][6] : world.objects[c.i][4]][0] : '']),
       when: Date.now()};
+  }
+  // the route on screen is remembered as it is (what each stop gives, the way walked), so it's still there if the page loads again
+  function remember() {
+    try {
+      if (!route || !route.stops.length) { localStorage.removeItem(NOW); return; }
+      const pt = p => ({x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10});
+      const snap = r => ({...pack(r.name, r), y: r.stops.map(c => c.y), got: r.got, want: r.want, dist: r.dist, warps: r.warps, met: r.met, cost: r.cost,
+        warpOn: r.warpOn, warpCount: r.warpCount, lost: r.lost,
+        legs: (r.legs || []).map(l => ({walk: l.walk, blocked: l.blocked, warp: l.warp && {...pt(l.warp), name: l.warp.name}, path: l.path && l.path.map(pt)}))});
+      const runs = route.bestRun || [route];
+      localStorage.setItem(NOW, JSON.stringify({at: Math.max(0, runs.indexOf(route)), alts: route.alts, best: !!route.bestRun, runs: runs.map(snap)}));
+    } catch (e) { console.error(e); }
+  }
+  function restore() {
+    try {
+      const s = JSON.parse(localStorage.getItem(NOW) || 'null');
+      if (!s || route) return;
+      const runs = s.runs.map(r => ({...r, stops: r.stops.map((c, k) => Object.assign(resolve(c, W.layers.indexOf(r.layer)), {y: r.y[k]}))}));
+      if (s.best) runs.forEach(r => { r.alts = s.alts; r.bestRun = runs; });
+      route = runs[s.at];
+      out(); M.draw();
+    } catch (e) { route = null; localStorage.removeItem(NOW); console.error(e); }
   }
   // BotW: killed enemies (and picked plants) come back at the blood moon, so say when that is
   function moonNote() {
@@ -371,6 +394,7 @@
   }
   function out() {
     const el = $('rout');
+    remember();
     if (!route) { el.innerHTML = ''; return; }
     if (!route.stops.length) { el.innerHTML = '<div class="none">Nothing for these goals here. Try "Whole layer", another layer, or a lower chance.</div>'; return; }
     const lines = route.goals.map((g, gi) => {
@@ -624,7 +648,13 @@
     if (missing.length) $('rout').insertAdjacentHTML('afterbegin', `<div class="none">Not found on the map: ${esc(missing.join(', '))} (bought in shops or from quests).</div>`);
   }
   M.onRoute.push(fromLink);
-  M.onWorld.push(d => { world = d; pending.splice(0).forEach(fromLink); });
+  M.onWorld.push(d => { world = d; if (!pending.length) restore(); pending.splice(0).forEach(fromLink); });
+  // a new save: the route stays exactly as it was; only the blood moon line and the warp count change
+  M.onSave.push(() => {
+    const el = $('rout').querySelector('.rmoon');
+    if (el && route) el.outerHTML = moonNote();
+    optsUi();
+  });
   if (M.world) world = M.world;
 
   goalsUi(); optsUi(); savedUi();

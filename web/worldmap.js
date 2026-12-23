@@ -21,6 +21,9 @@
   // ---- map
   const map = ZT.map($('map'), {zoomControl: true});
   map.fitBounds(ZT.WORLD);
+  if (Array.isArray(S.view) && S.view.length === 3 && S.view.every(Number.isFinite)) map.setView(L.latLng(S.view[0], S.view[1]), S.view[2], {animate: false});
+  // remember where you're looking, so the map opens there again
+  map.on('moveend', () => { const c = map.getCenter(); S.view = [Math.round(c.lat * 10) / 10, Math.round(c.lng * 10) / 10, map.getZoom()]; keep(); });
   const tiles = {};
   W.layers.forEach(l => { tiles[l] = ZT.tiles(W.game, l); });
   let current = null;
@@ -220,9 +223,10 @@
     const t = document.createElement('span'); t.textContent = label; row.appendChild(t);
     const n = document.createElement('em'); n.textContent = count; row.appendChild(n);
     container.appendChild(row);
-    return {row, cb};
+    return {row, cb, n};
   }
-  const catCbs = P.cats.map((c, i) => groupRow($('progress'), c.name, `${c.total - c.done} left`, null, S.cats[i], v => { S.cats[i] = v; keep(); draw(); }, c.icon).cb);
+  const catRows = P.cats.map((c, i) => groupRow($('progress'), c.name, `${c.total - c.done} left`, null, S.cats[i], v => { S.cats[i] = v; keep(); draw(); }, c.icon));
+  const catCbs = catRows.map(r => r.cb);
   function setCats(v) { S.cats = S.cats.map(() => v); catCbs.forEach(cb => { cb.checked = v; }); keep(); draw(); }
   $('catsall').onclick = () => setCats(true);
   $('catsnone').onclick = () => setCats(false);
@@ -314,8 +318,10 @@
   let scaled = [];  // [object index, placed actor index, likely actor index]
   // the blood moon: BotW reads the game's timer; TotK has none in the save, so it shows what you've killed and a learned estimate
   const gone = new Set(W.gone || []);
+  let moonSec = null, scaledRow = null;
   function moonUi() {
     const m = W.moon;
+    if (moonSec) { moonSec.remove(); moonSec = null; }
     if (!m) return;
     const sec = document.createElement('section');
     sec.innerHTML = '<h3>Blood moon</h3>';
@@ -332,9 +338,11 @@
       row.querySelector('input').onchange = e => { S.killed = e.target.checked; keep(); draw(); };
     }
     $('places').closest('section').after(sec);
+    moonSec = sec;
   }
   function setupScaling(d) {
     const sc = d.scaling, lvl = W.scale;
+    if (scaledRow) { scaledRow.remove(); scaledRow = null; }
     if (!sc || !lvl) return;
     const ai = new Map(d.actors.map((a, i) => [a[0], i]));
     d.objects.forEach((o, i) => {
@@ -352,6 +360,7 @@
     row.innerHTML = `<input type="checkbox" id="scaled"${S.scaled !== false ? ' checked' : ''}><span>Enemy colors at your progress</span><em>level ${lvl.estimate ? '~' : ''}${Math.round(lvl.power)}</em>`;
     if (lvl.estimate) row.title += ' TotK keeps the exact conversion in the game code, so this level is an estimate.';
     $('places').closest('section').appendChild(row);
+    scaledRow = row;
     $('scaled').onchange = () => { S.scaled = $('scaled').checked; keep(); applyScaling(); draw(); };
   }
   function applyScaling() {
@@ -431,7 +440,37 @@
     refreshOn(); sync();
   }
 
-  const API = window.WMAP = {map, W, P, KIND, hooks: [], onWorld: [], onRoute: [], blockClick: false, hideProgress: () => setCats(false), gone, dropRolls,
+  const footText = () => `${world.objects.length.toLocaleString()} things and ${world.places.length} places, read from your game files`
+    + (W.saved ? ` \u00b7 progress from your save (${W.saved})` : '');
+  // a new save: take only what changed from the rebuilt page. The view, route, search and open groups stay as they are.
+  // Says no (and the app reloads the page) when the app itself, the game files or the list of things to find changed.
+  const assets = t => (t.match(/worldmap\.js\?v=(\d+)/) || [])[1];
+  async function update(url) {
+    const r = await fetch(url, {cache: 'no-store'});
+    if (!r.ok) throw new Error('page ' + r.status);
+    const text = await r.text(), m = text.match(/window\.WM\s*=\s*(\{.*\});?\s*<\/script>/);
+    if (!m || !world) throw new Error('not ready');
+    const n = JSON.parse(m[1]), names = p => p.cats.map(c => c.name).join('|');
+    if (assets(text) !== assets(document.documentElement.innerHTML) || n.world !== W.world || names(n.progress) !== names(P)
+      || n.progress.items.length !== P.items.length) throw new Error('needs a full load');
+    const level = s => (s ? s.power : null), rescale = level(n.scale) !== level(W.scale);
+    P.cats = n.progress.cats; P.items = n.progress.items;
+    Object.assign(W, n, {progress: P});
+    catRows.forEach((row, i) => { row.n.textContent = `${P.cats[i].total - P.cats[i].done} left`; });
+    gone.clear(); (W.gone || []).forEach(i => gone.add(i));
+    if (rescale) {
+      scaled.forEach(([i, placed]) => { const o = world.objects[i]; o[4] = placed; o[6] = undefined; });
+      const before = JSON.stringify(scaled);
+      scaled = []; setupScaling(world);
+      if (JSON.stringify(scaled) !== before) { $('world').innerHTML = ''; nodes.length = 0; worldTree(world); }
+    }
+    moonUi();
+    $('foot').textContent = footText();
+    API.onSave.forEach(f => f());
+    draw();
+  }
+
+  const API = window.WMAP = {map, W, P, KIND, update, hooks: [], onWorld: [], onRoute: [], onSave: [], blockClick: false, hideProgress: () => setCats(false), gone, dropRolls,
     get world() { return world; }, get layer() { return current; }, setLayer: l => setLayer(l), draw: () => draw(), describe: (t, i) => describe(t, i), nameOf: a => nameOf(a)};
   // ---- start: the drawing layer goes on last, once every helper above exists
   canvas = new Canvas();
@@ -445,8 +484,7 @@
     setupScaling(d);
     moonUi();
     worldTree(d);
-    $('foot').textContent = `${d.objects.length.toLocaleString()} things and ${d.places.length} places, read from your game files`
-      + (W.saved ? ` · progress from your save (${W.saved})` : '');
+    $('foot').textContent = footText();
     API.onWorld.forEach(f => f(d));
     draw(); fromHash();
   }).catch(() => { $('foot').textContent = 'Could not load the world data. Press Refresh in the app.'; });
