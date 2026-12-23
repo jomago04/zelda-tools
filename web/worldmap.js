@@ -332,7 +332,7 @@
     sec.appendChild(p);
     if (W.game === 'totk') {
       const row = document.createElement('label'); row.className = 'row';
-      row.title = 'From your save: every enemy killed since the last blood moon. Routes skip them, and anything you already picked up.';
+      row.title = 'From your save: every enemy killed since the last blood moon, plus Bubbulfrogs, which never come back. Routes skip them, and anything you picked that has not grown back.';
       row.innerHTML = `<input type="checkbox" id="killed"${S.killed ? ' checked' : ''}><i style="background:#e05a5a"></i><span>Show what you've killed</span><em>${m.enemies}</em>`;
       sec.appendChild(row);
       row.querySelector('input').onchange = e => { S.killed = e.target.checked; keep(); draw(); };

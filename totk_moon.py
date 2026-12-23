@@ -1,8 +1,9 @@
 """TotK blood moon: what you've killed since the last one, and roughly when the next one comes.
 
-What the save has: a list of everything gone until the next blood moon (enemies killed, materials picked,
-rocks broken...), as the same 64-bit ids the map objects carry. The game empties the enemy part of it at each
-blood moon. The save does NOT hold the blood moon timer, so the timing is learned: each time the app sees your
+What the save has: a list of everything gone right now (enemies killed, materials picked, chests opened...), as the
+same 64-bit ids the map objects carry. Seen across a real blood moon: every ordinary enemy and picked-up weapon left
+the list at once, Bubbulfrogs stayed (they never come back), and materials didn't change (they grow back a few at a
+time on their own). The save does NOT hold the blood moon timer, so the timing is learned: each time the app sees your
 saves it notes the play time and how many killed enemies the list holds, and a list that suddenly empties means
 a blood moon happened in between. The next one is then due 144 to 168 minutes of active play later (sources
 disagree: Zelda Wiki says 144, others 168), at the midnight after that.
@@ -17,6 +18,8 @@ HERE = Path(__file__).resolve().parent
 STORE = HERE / 'moon-totk.json'
 ACTIVE = 0x3f8d9d86  # unnamed play-time counter in seconds; runs a little behind the total, so it seems to skip pauses
 TIMER = (144 * 60, 168 * 60)
+FOREVER = ('Enemy_CaveMaster',)  # Bubbulfrogs: once killed they stay gone, so they say nothing about the blood moon
+COUNT = 2  # how kills are counted; saves noted under an older count aren't compared with new ones
 
 
 def _write(text):
@@ -41,7 +44,8 @@ def info(sav, world, ids):
     idx = {h: i for i, h in enumerate(ids or []) if h}
     gone = sorted(idx[g] for g in guids if g in idx)
     kinds = [a[2] for a in world['actors']]
-    enemy_ids = {h for h, i in idx.items() if kinds[world['objects'][i][4]] == 'enemy'}
+    enemy_ids = {h for h, i in idx.items() if kinds[world['objects'][i][4]] == 'enemy'
+                 and not world['actors'][world['objects'][i][4]][0].startswith(FOREVER)}
     playtime, active = status.get(T.PLAYTIME, 0), status.get(ACTIVE, 0)
 
     mem = {}
@@ -51,7 +55,7 @@ def info(sav, world, ids):
         pass
     if playtime < mem.get('playtime', 0):  # a new game
         mem = {}
-    saves = {int(k): v for k, v in mem.get('saves', {}).items()}
+    saves = {int(k): v for k, v in mem.get('saves', {}).items()} if mem.get('count') == COUNT else {}
     profile = Path(sav).parents[3] if len(Path(sav).parents) > 3 else None
     files = list(profile.rglob('progress.sav')) if profile and profile.is_dir() else [Path(sav)]
     for f in files:
@@ -71,7 +75,7 @@ def info(sav, world, ids):
     moons.sort()
     # keep the last 200 saves; old ones only matter for moons already found
     keep = dict(order[-200:])
-    _write(json.dumps({'playtime': playtime, 'saves': {str(k): v for k, v in keep.items()}, 'moons': moons[-20:]}))
+    _write(json.dumps({'count': COUNT, 'playtime': playtime, 'saves': {str(k): v for k, v in keep.items()}, 'moons': moons[-20:]}))
 
     last = moons[-1] if moons else None
     left = None

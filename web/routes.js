@@ -387,7 +387,7 @@
   function moonNote() {
     const m = W.moon;
     if (!m || !route.goals.some(g => g.type !== 'cat')) return '';
-    if (W.game === 'totk') return `<div class="rmoon">Skips the ${m.enemies} enemies you've killed and what you've picked since the last blood moon.${m.when ? ' They come back with the next one, ' + esc(m.when) + '.' : ''}</div>`;
+    if (W.game === 'totk') return `<div class="rmoon">Skips the ${m.enemies} enemies you've killed since the last blood moon${m.when ? ' (the next one is due ' + esc(m.when) + ')' : ''}, and anything you've picked that hasn't grown back yet.</div>`;
     if (!m.started || !m.seconds) return '';
     const d = s => { const n = Math.round(s / 60); return n >= 60 ? `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, '0')}m` : `${n}m`; };
     return `<div class="rmoon">What you clear on this route comes back at the next blood moon: ${m.tonight ? 'tonight, ' : ''}in ${m.seconds.map(d).join(' or ')} of play.</div>`;
