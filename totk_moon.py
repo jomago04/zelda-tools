@@ -5,8 +5,9 @@ same 64-bit ids the map objects carry. Seen across a real blood moon: every ordi
 the list at once, Bubbulfrogs stayed (they never come back), and materials didn't change (they grow back a few at a
 time on their own). The save does NOT hold the blood moon timer, so the timing is learned: each time the app sees your
 saves it notes the play time and how many killed enemies the list holds, and a list that suddenly empties means
-a blood moon happened in between. The next one is then due 144 to 168 minutes of active play later (sources
-disagree: Zelda Wiki says 144, others 168), at the midnight after that.
+a blood moon happened in between. The next one is then due 168 minutes of active play later, at the midnight after
+that. (Sources disagree: Zelda Wiki says 144, others 168. Two blood moons in a row, saved right around, came 185 to 188
+minutes apart: 168 plus the wait for midnight fits, 144 plus at most a 24 minute day doesn't.)
 Remembered in moon-totk.json beside this file (per PC, never in the repo). Only reads the save."""
 import json
 import os
@@ -17,7 +18,7 @@ import totk_track as T
 HERE = Path(__file__).resolve().parent
 STORE = HERE / 'moon-totk.json'
 ACTIVE = 0x3f8d9d86  # unnamed play-time counter in seconds; runs a little behind the total, so it seems to skip pauses
-TIMER = (144 * 60, 168 * 60)
+TIMER = 168 * 60
 FOREVER = ('Enemy_CaveMaster',)  # Bubbulfrogs: once killed they stay gone, so they say nothing about the blood moon
 COUNT = 2  # how kills are counted; saves noted under an older count aren't compared with new ones
 
@@ -80,8 +81,7 @@ def info(sav, world, ids):
     last = moons[-1] if moons else None
     left = None
     if last:
-        left = [TIMER[0] - (active - last[0]), TIMER[1] - (active - last[1])]
-        left = [min(left), max(left)]
+        left = [TIMER - (active - last[0]), TIMER - (active - last[1])]
     return {'gone': gone, 'enemies': _killed(guids, enemy_ids), 'last': last, 'left': left, 'seen': len(keep)}
 
 
@@ -99,7 +99,8 @@ def when(m):
         return 'any time now (at a midnight)'
     if lo <= 0:
         return f'any time in the next {_dur(hi)} of play (at a midnight)'
-    return f'in about {_dur(lo)} to {_dur(hi)} of play (at the midnight after)'
+    span = _dur(hi) if hi - lo < 120 else f'{_dur(lo)} to {_dur(hi)}'  # saves right around the last one: a single time
+    return f'in about {span} of play (at the midnight after)'
 
 
 def card(m):
@@ -109,11 +110,11 @@ def card(m):
     body = (f"Killed since the last blood moon: {m['enemies']} enemies. "
             + ('Worked out from when your killed list last emptied. The save has no blood moon timer, so this is an estimate.'
                if w else 'The save has no blood moon timer, so the app learns it: once it sees your killed list empty '
-                         'between two saves, it can tell you when the next one is due (144 to 168 minutes of play later).'))
+                         'between two saves, it can tell you when the next one is due (168 minutes of play later, at the midnight after).'))
     pct = 0
     if m.get('left'):
         mid = sum(m['left']) / 2
-        pct = max(0, min(100, 100 * (1 - mid / (sum(TIMER) / 2))))
+        pct = max(0, min(100, 100 * (1 - mid / TIMER)))
     return ('<div class="moon"><div class="disc"></div><div class="mt"><b>Next blood moon</b>'
             f'<strong>{head}</strong><div class="bar"><i style="width:{pct:.1f}%"></i></div>'
             f'<span>{body}</span></div></div>')
