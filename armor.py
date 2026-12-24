@@ -362,8 +362,12 @@ const g=document.querySelector('.stat.glow');if(g)g.onclick=()=>document.querySe
 const COLS=JSON.parse(localStorage.getItem('armorCols')||'{}');
 function fitTiers(s){const v=['next','max'].filter(c=>!s.classList.contains('hide-'+c)).length;  // the totals panel spans the columns showing
  s.querySelectorAll('tr.tier').forEach(r=>{r.cells[0].colSpan=3+v})}
-document.querySelectorAll('.ttabs').forEach(tb=>tb.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;
- tb.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));tb.closest('.totals').querySelectorAll('.tpane').forEach(p=>p.hidden=p.dataset.t!==b.dataset.t)}));
+// the Set totals tab each set is on, remembered per game and set (a star tier you've since finished has no tab: that set shows Next upgrade)
+const TK='armor_totals_'+document.title,TOT=JSON.parse(localStorage.getItem(TK)||'{}');
+document.querySelectorAll('.ttabs').forEach(tb=>{const k=title(tb.closest('section').querySelector('h2')),bs=[...tb.querySelectorAll('button')];
+ const show=b=>{bs.forEach(x=>x.classList.toggle('on',x===b));tb.closest('.totals').querySelectorAll('.tpane').forEach(p=>p.hidden=p.dataset.t!==b.dataset.t)};
+ const was=bs.find(b=>b.dataset.t===TOT[k]);if(was)show(was);
+ bs.forEach(b=>b.onclick=()=>{show(b);TOT[k]=b.dataset.t;localStorage.setItem(TK,JSON.stringify(TOT))})});
 document.querySelectorAll('section.set').forEach(s=>{const k=title(s.querySelector('h2')),st=COLS[k]||{};
  s.querySelectorAll('.setcols button').forEach(b=>{const c=b.dataset.c,set=on=>{s.classList.toggle('hide-'+c,!on);b.classList.toggle('on',on)};
   set(st[c]!==false);b.onclick=()=>{const on=s.classList.contains('hide-'+c);set(on);(COLS[k]=COLS[k]||{})[c]=on;
