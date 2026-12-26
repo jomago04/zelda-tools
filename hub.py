@@ -23,6 +23,7 @@ GAMES = {
         ('map', 'Map', 'totk-map.html', ['worldmap.py', 'totk', '--no-open']),
         ('fuse', 'Fuse planner', 'totk-fuse.html', ['fuse.py', '--no-open']),
         ('armor', 'Armor upgrades', 'totk-armor.html', ['armor.py', '--no-open']),
+        ('horses', 'Horses', 'totk-horses.html', ['horses.py', '--no-open']),
         ('cooking', 'Cooking', 'cooking-totk.html', ['export.py', 'totk', '--no-open']),
         ('recipes', 'Recipes', 'totk-recipes.html', ['recipes.py', 'totk', '--no-open'], 'cooking'),
         ('shops', 'Shops', 'totk-shops.html', ['shops.py', 'totk', '--page']),
@@ -40,7 +41,7 @@ GAMES = {
         ('journal', 'Journal', 'botw-journal.html', ['journal.py', 'botw'], 'stats'),
     ]},
 }
-LATE = {'recipes', 'stats'}  # these read what the Armor page works out, so they build after it
+LATE = {'recipes', 'stats', 'horses'}  # these read what the Armor page works out, so they build after it
 PAGES = {t[2] for g in GAMES.values() for t in g['tabs']}
 
 sys.path.insert(0, str(HERE))  # local modules (map_tiles); -I leaves the script folder off the path

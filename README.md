@@ -11,6 +11,7 @@ One app window with a tab per tool. It rebuilds every tab by itself a few second
 | **Map** | everything placed in the world, search, place names, farming routes (Best spot), enemy colors at your progress | same, plus Sky and Depths, what you've killed, routes around Depths walls |
 | **Armor upgrades** | next Great Fairy upgrade, what you're short, set totals, shopping list, don't-sell list, where to get every piece you're missing | same |
 | **Fuse planner** | | best fuse material for each weapon, fuse plan, arrows |
+| **Horses** | | each horse's stars, the meals Malanya wants for the next ones, what your bag can cook, shopping list |
 | **Cooking** | botwcooking.com with your bag filled in, and **Recipes I can cook** (every dish your bag can make, and which you've never made) | same |
 | **Shops** | what every shop and merchant sells and where, plus who you've talked to | shops |
 | **Stats** | play time, kills, completion by region, progress over time, compare with someone, and the **Photo journal** | same |
@@ -88,6 +89,7 @@ Nothing from the games is in this repo; each PC builds its own copies (`icon-cac
 | `armor.py` | TotK armor upgrades, and the armor page used by both games |
 | `botw_armor.py`, `aamp.py` | BotW armor upgrades |
 | `fuse.py` | TotK fuse planner (also has the mod-aware TotK file reader) |
+| `horses.py` | TotK horse upgrades (Malanya) |
 | `export.py`, `botw_inv.py`, `totk_inv.py` | cooking page with your bag |
 | `icons_tex.py` | game icons to PNG |
 | `prep.py`, `world_index.py`, `worldmap.py`, `web/worldmap.js`, `web/routes.js`, `web/walls.js` | shared data, and the Map tab with its routes |
