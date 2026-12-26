@@ -4,8 +4,9 @@ first) and your newest save. Writes <game>-recipes.html.
 usage: python -I recipes.py botw|totk [--no-open]
 
 How the game picks a dish (as the cooking table is laid out): recipes are tried in order; one matches when every
-slot of it is filled by something in the pot and everything in the pot fits one of its slots. One kind of thing on
-its own tries the single-ingredient recipes first. Nothing matches: Dubious Food."""
+slot of it is filled by its own, different thing in the pot (4 different plants for Copious Fried Wild Greens; the
+same herb four times isn't enough) and everything in the pot fits one of its slots. One kind of thing on its own
+tries the single-ingredient recipes first. Nothing matches: Dubious Food."""
 import html
 import itertools
 import json
@@ -113,9 +114,9 @@ def totk(folder):
 
 
 # ---------------- cooking
-def build(game, folder):
-    d = botw(folder) if game == 'botw' else totk(folder)
-    tags, aliases, names = d['tags'], d['aliases'], d['names']
+def rules(d):
+    """(tags_of, same, fits, cook) for one game's tables; the Horses page cooks with these too"""
+    tags, aliases = d['tags'], d['aliases']
     rev = {}
     for a, b in aliases.items():
         rev.setdefault(b, a)
@@ -124,14 +125,37 @@ def build(game, folder):
     fits = lambda a, grp: any(same(a, v) if k == 'a' else v in tags_of(a) for k, v in grp)
     recipes, singles = d['recipes'], d['singles']
 
+    def filled(kinds, grps):
+        """every slot gets a different kind of thing"""
+        owner = {}
+
+        def place(i, seen):
+            for a in kinds:
+                if a not in seen and fits(a, grps[i]):
+                    seen.add(a)
+                    if a not in owner or place(owner[a], seen):
+                        owner[a] = i
+                        return True
+            return False
+        return len(grps) <= len(kinds) and all(place(i, set()) for i in range(len(grps)))
+
     def cook(pot):
         """the dish this pot makes"""
         kinds = set(pot)
         order = singles + recipes if len(kinds) == 1 else recipes + singles
         for dish, grps, _ in order:
-            if all(any(fits(a, grp) for a in kinds) for grp in grps) and all(any(fits(a, grp) for grp in grps) for a in kinds):
+            if all(any(fits(a, grp) for grp in grps) for a in kinds) and filled(kinds, grps):
                 return dish
         return d['fail']
+    return tags_of, same, fits, cook
+
+
+def build(game, folder):
+    d = botw(folder) if game == 'botw' else totk(folder)
+    tags, aliases, names = d['tags'], d['aliases'], d['names']
+    recipes, singles = d['recipes'], d['singles']
+    tags_of, same, fits, cook = rules(d)
+    rev = {b: a for a, b in reversed(list(aliases.items()))}
 
     bag = {a: c for a, c in d['bag'].items() if tags_of(a)}
     # don't sell: what the armor page says you still need (keep-<game>.json); examples spend spare stock first
